@@ -1,6 +1,6 @@
 // Gemmer appens egne filer, så appen kan åbnes uden internet. Altid nettet først (så opdateringer kommer med det samme), ellers den gemte udgave.
 // Kald til serveren (script.google.com) gemmes aldrig.
-var CACHE = 'bilarkiv-app-v28';
+var CACHE = 'bilarkiv-app-v29';
 var FILES = ['./', 'index.html', 'app.css', 'config.js', 'manifest.webmanifest', 'js/util.js', 'js/docs.js', 'js/sign.js', 'js/views-sign.js', 'js/todo.js', 'js/ui.js', 'js/store.js', 'js/images.js', 'js/views-list.js', 'js/views-car.js', 'js/views-todo.js', 'js/views-flow.js', 'js/ad.js', 'js/econ.js', 'js/views-docs.js', 'js/views-bytte.js', 'js/views-econ.js', 'js/main.js', 'icons/logo-hvid.png', 'icons/ikon3-180.png', 'icons/ikon3-192.png'];
 
 self.addEventListener('install', function (e) {
@@ -23,6 +23,8 @@ self.addEventListener('fetch', function (e) {
   if (/manifest\.webmanifest$/.test(url.pathname) || url.pathname.indexOf('/icons/') >= 0) return;
   // Kundesiden (b/) er ikke en del af appen: den må aldrig få appens sider i stedet
   if (/\/b\/(index\.html)?$/.test(url.pathname)) return;
+  // Bilagsappen (bilag/) er en selvstændig app med sin egen service worker: den må aldrig få Bilarkivs sider eller ligge i Bilarkivs cache
+  if (url.pathname.indexOf('/bilag/') >= 0) return;
   e.respondWith(fetch(req).then(function (res) {
     if (res && res.ok) {
       var copy = res.clone();
