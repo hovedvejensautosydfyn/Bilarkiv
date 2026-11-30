@@ -331,12 +331,12 @@
     var cover = BA.coverOf(car);
     var shown = page && page.allPhotos ? photos : photos.slice(0, 30);
     var uploads = BA.up.forCar(car.id).filter(function (u) { return !u.parent && (u.kind === 'photo' || u.kind === 'video'); });
-    return secHead('Billeder', photos.length, '<button class="btn small" type="button" data-act="photo-add">+ Billeder</button>' + (photos.length ? '<button class="btn small" type="button" data-act="zip">Hent alle</button>' : '')) +
+    return secHead('Billeder', photos.length, '<button class="btn small" type="button" data-act="photo-add">+ Billeder</button>' + (photos.length ? '<button class="btn small" type="button" data-act="zip">Hent alle</button>' : '') + (BA.zoomCar && BA.up.zoomServer() && photos.some(function (p) { return p.kind === 'photo'; }) ? '<button class="btn small" type="button" data-act="zoom-car">Zoom billeder</button>' : '')) +
       (shown.length ? '<div class="thumbs">' + shown.map(function (p, i) {
         return '<button type="button" class="thumb" data-act="photo-open" data-id="' + esc(p.id) + '" aria-label="Åbn ' + esc(p.name) + '">' +
-          (p.kind === 'video' ? '▶ Video<br>' + esc(p.name) : '<img data-iid="' + esc(p.id) + '" alt="' + esc(p.name) + '" data-ph="Intet billede">') +
+          (p.kind === 'video' ? '▶ Video<br>' + esc(p.name) : '<img data-iid="' + esc(p.id) + '" data-iv="' + (p.imgRev || 0) + '" alt="' + esc(p.name) + '" data-ph="Intet billede">') +
           (cover && cover.id === p.id ? '<span class="cov chip ok">Forside</span>' : '') + '</button>';
-      }).join('') + '</div>' + (photos.length > shown.length ? '<button class="btn small" type="button" data-act="photos-all" style="margin-top:10px">Vis alle ' + photos.length + '</button>' : '') : '<p class="muted small" style="margin:0">Ingen billeder endnu. Tryk “+ Billeder”, og vælg fra telefonen eller tag nye.</p>') + uploadRows(uploads);
+      }).join('') + '</div>' + (photos.length > shown.length ? '<button class="btn small" type="button" data-act="photos-all" style="margin-top:10px">Vis alle ' + photos.length + '</button>' : '') : '<p class="muted small" style="margin:0">Ingen billeder endnu. Tryk “+ Billeder”, og vælg fra telefonen eller tag nye.</p>') + uploadRows(uploads) + (BA.up.zoomWaiting(car.id) ? '<p class="muted small" style="margin:8px 0 0">Zoomer billeder (' + BA.up.zoomWaiting(car.id) + ' tilbage) …</p>' : '');
   }
 
   // ----- papirer -----
@@ -654,6 +654,7 @@
     var closed = false, blobUrl = '';
     function close() { if (closed) return; closed = true; document.removeEventListener('keydown', onKey, true); if (blobUrl) URL.revokeObjectURL(blobUrl); el.remove(); }
     function onKey(e) {
+      if (document.querySelector('.ze')) return;   // udsnits-vinduet ligger ovenpå og har selv tasterne
       if (e.key === 'Escape') { e.stopPropagation(); close(); }
       else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
     }
@@ -662,10 +663,12 @@
     function show() {
       var p = list[i], car = BA.store.car(opts.carId);
       if (!p) { close(); return; }
+      p = list[i] = BA.store.item(p.id) || p;   // nyeste udgave (fx lige zoomet)
       var isCover = car && car.cover === p.id;
       if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = ''; }
       el.innerHTML = '<div class="bar"><div>' + esc(p.name) + ' <span class="muted">(' + (i + 1) + '/' + list.length + ')</span></div><div class="row">' +
         (p.kind === 'photo' && !p.parent && car ? '<button type="button" class="btn small" data-lb="cover"' + (isCover ? ' disabled' : '') + '>' + (isCover ? 'Er forsidebillede' : 'Brug som forside') + '</button>' : '') +
+        (BA.zoomButtons ? BA.zoomButtons(p) : '') +
         '<button type="button" class="btn small" data-lb="dl">Hent</button><button type="button" class="btn small danger" data-lb="del">Slet</button><button type="button" class="btn small" data-lb="close">Luk ✕</button></div></div>' +
         '<div class="stage" id="lb-stage"><span class="spin"></span></div>' + (list.length > 1 ? '<button type="button" class="nav-btn l" data-lb="prev" aria-label="Forrige">‹</button><button type="button" class="nav-btn r" data-lb="next" aria-label="Næste">›</button>' : '') +
         '<div class="cap" id="lb-cap"></div>';
@@ -686,6 +689,7 @@
       var a = b.getAttribute('data-lb'), p = list[i];
       if (a === 'close') close();
       else if (a === 'prev') go(-1); else if (a === 'next') go(1);
+      else if (BA.zoomAct && BA.zoomAct(a, p, b, function () { if (!closed) show(); })) { /* zoom-knapperne */ }
       else if (a === 'cover') { BA.store.updateCar(opts.carId, { cover: p.id }); BA.toast('Forsidebilledet er ændret.'); show(); }
       else if (a === 'dl') { BA.img.file(p.id).then(function (f) { U.download(f.name, f.blob); }, function (er) { BA.toast(er.message); }); }
       else if (a === 'del') {
@@ -699,7 +703,7 @@
       }
     };
     var sx = null;
-    el.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchstart', function (e) { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
     el.addEventListener('touchend', function (e) { if (sx == null) return; var dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1); }, { passive: true });
     show();
   }
@@ -761,6 +765,7 @@
       case 'photos-all': page.allPhotos = true; page.cache['s-photos'] = null; paint(root, car); break;
       case 'photo-open': { var ph = BA.photosOf(car.id); openLightbox(ph, ph.indexOf(ph.filter(function (f) { return f.id === id; })[0]), { carId: car.id }); break; }
       case 'zip': zipAll(car, el); break;
+      case 'zoom-car': BA.zoomCar(car); break;
       case 'doc-add': pickFiles('application/pdf,image/*', true, function (files) { BA.up.add(car.id, files, { docKind: 'Andet' }); }); break;
       case 'doc-open': if (item) { BA.toast('Henter …'); BA.img.file(item.id).then(function (f) { if (BA.showPdf && /\.pdf$/i.test(f.name || '') && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { BA.showPdf(f.blob, f.name, true); return; } var u = URL.createObjectURL(f.blob); var w = window.open(u, '_blank'); if (!w) U.download(f.name, f.blob); setTimeout(function () { URL.revokeObjectURL(u); }, 60000); }, function (er) { BA.toast(er.message); }); } break;
       case 'doc-kind': if (item) BA.store.updateItem(item.id, { kind: el.value }); break;

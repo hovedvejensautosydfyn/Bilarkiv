@@ -36,6 +36,9 @@
     idbOpen().then(function (d) { if (!d) return; try { d.transaction('t', 'readwrite').objectStore('t').put(v, id); } catch (e) { /* ingen */ } });
   }
 
+  // Et billede, der bliver zoomet (eller sat tilbage), beholder sit id, men får et nyt tal (imgRev). Det er en del af nøglen, så den gamle miniature ikke bliver hængende.
+  function keyOf(id) { var it = BA.store && BA.store.item ? BA.store.item(id) : null, v = it && it.imgRev; return v ? id + '~' + v : id; }
+
   function settle(id, url) {
     (waiting[id] || []).forEach(function (r) { r(url); });
     delete waiting[id];
@@ -46,12 +49,13 @@
       var ids = pendingIds.splice(0, 12);
       inflight++;
       (function (batch) {
-        A.call('getImages', { ids: batch, size: 'thumb' }).then(function (res) {
+        A.call('getImages', { ids: batch.map(function (k) { return k.split('~')[0]; }), size: 'thumb' }).then(function (res) {
           inflight--;
-          batch.forEach(function (id) {
-            if (res.images && okUrl(res.images[id])) { mem[id] = res.images[id]; idbSet(id, res.images[id]); settle(id, res.images[id]); }
-            else if (res.skipped && res.skipped.indexOf(id) >= 0) { pendingIds.push(id); }
-            else { missingUntil[id] = Date.now() + 60000; settle(id, null); }
+          batch.forEach(function (key) {
+            var id = key.split('~')[0];
+            if (res.images && okUrl(res.images[id])) { mem[key] = res.images[id]; if (!(res.fallback && res.fallback.indexOf(id) >= 0)) idbSet(key, res.images[id]); settle(key, res.images[id]); }
+            else if (res.skipped && res.skipped.indexOf(id) >= 0) { pendingIds.push(key); }
+            else { missingUntil[key] = Date.now() + 60000; settle(key, null); }
           });
           pumpThumbs();
         }, function () {
@@ -63,7 +67,8 @@
     }
   }
 
-  IMG.thumb = function (id) {
+  IMG.thumb = function (imgId) {
+    var id = keyOf(imgId);
     if (mem[id]) return Promise.resolve(mem[id]);
     if (missingUntil[id] && missingUntil[id] > Date.now()) return Promise.resolve(null);
     return new Promise(function (resolve) {
@@ -116,17 +121,19 @@
   // ---------------------------------------------------------------------------
   var fullCache = {}, fullOrder = [];
   IMG.full = function (id) {
-    if (fullCache[id]) return Promise.resolve(fullCache[id]);
+    var key = keyOf(id);
+    if (fullCache[key]) return Promise.resolve(fullCache[key]);
     return A.call('getImages', { ids: [id], size: 'full' }, { timeout: 120000 }).then(function (res) {
       var url = res.images && res.images[id];
       if (!okUrl(url)) throw new Error('Billedet kunne ikke hentes.');
-      fullCache[id] = url; fullOrder.push(id);
+      fullCache[key] = url; fullOrder.push(key);
       while (fullOrder.length > 6) delete fullCache[fullOrder.shift()];
       return url;
     });
   };
-  IMG.file = function (id) {
-    return A.call('getFileData', { id: id }, { timeout: 170000 }).then(function (res) {
+  /** orig: true giver altid originalen, også når billedet vises zoomet. */
+  IMG.file = function (id, orig) {
+    return A.call('getFileData', orig ? { id: id, orig: true } : { id: id }, { timeout: 170000 }).then(function (res) {
       return { name: res.name, mime: res.mime, blob: U.b64ToBlob(res.data, res.mime) };
     });
   };
@@ -176,15 +183,42 @@
     return c;
   }
 
-  /** Billede -> JPG (højst 1800 px) + miniature (360 px). HEIC fra iPhone bliver lavet om til JPG her. Giver { data, thumb, mime, name }. */
-  IMG.preparePhoto = function (file) {
-    var step = isHeic(file) ? decode(file).catch(function () {
+  /** Kun én zoom ad gangen, så telefonen ikke løber tør for hukommelse. */
+  var heavy = Promise.resolve();
+  function oneAtATime(fn) {
+    var p = heavy.then(fn, fn);
+    heavy = p.then(function () { }, function () { });
+    return p;
+  }
+  IMG.oneAtATime = oneAtATime;
+
+  /** Fil -> billede (HEIC fra iPhone omdannes, hvis browseren ikke selv kan læse den). */
+  function open(file) {
+    return isHeic(file) ? decode(file).catch(function () {
       return loadScript(HEIC_SCRIPT).then(function () {
         if (typeof window.heic2any !== 'function') throw new Error('HEIC-omdanneren kunne ikke startes.');
         return window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
       }).then(function (out) { return decode(Array.isArray(out) ? out[0] : out); });
     }) : decode(file);
-    return step.then(function (img) {
+  }
+  IMG.open = open;
+
+  /** Udsnit af et billede -> { data, thumb, blob } klar til serveren. Beskæres fra det fulde billede FØR nedskalering. */
+  IMG.cropped = function (img, crop) {
+    var big = BA.zoom.render(img, crop, 1800);
+    return toBlobAsync(big, 0.82).then(function (b) { return b.size > 5500000 ? toBlobAsync(big, 0.6) : b; }).then(function (blob) {
+      var small = drawScaled(big, 360);
+      big.width = big.height = 0;
+      return toBlobAsync(small, 0.7).then(function (tb) {
+        return Promise.all([blobToB64(blob), blobToB64(tb)]).then(function (r) { return { data: r[0], thumb: r[1], crop: BA.zoom.cropText(crop), blob: blob }; });
+      });
+    });
+  };
+
+  /** Billede -> JPG (højst 1800 px) + miniature (360 px). HEIC fra iPhone bliver lavet om til JPG her. Giver { data, thumb, mime, name }. */
+  // Uploads står IKKE i kø bag zoom: en upload må aldrig vente på genkendelsen.
+  IMG.preparePhoto = function (file) {
+    return open(file).then(function (img) {
       var big = drawScaled(img, 1800);
       return toBlobAsync(big, 0.82).then(function (b) {
         if (b.size > 5500000) return toBlobAsync(big, 0.6);
@@ -260,6 +294,7 @@
     var gone = list.filter(function (x) { return x.carId === carId; });
     gone.forEach(function (x) { unkeep(x.id); });
     list = list.filter(function (x) { return x.carId !== carId; });
+    zq.filter(function (x) { return x.carId === carId; }).forEach(function (x) { zDrop(x); });
     BA.emit('uploads'); BA.emit('status');
     return gone.length;
   };
@@ -295,11 +330,13 @@
         try { r = d.transaction('u').objectStore('u').getAll(); } catch (e) { resolve(); return; }
         r.onsuccess = function () {
           (r.result || []).forEach(function (x) {
-            if (list.some(function (l) { return l.id === x.id; }) || !x.file) return;
+            if (list.some(function (l) { return l.id === x.id; }) || zq.some(function (l) { return l.id === x.id; }) || !x.file) return;
+            // Billedet er sendt; kun zoom mangler
+            if (x.stage === 'zoom') { zq.push({ id: x.id, carId: x.carId, file: x.file, name: x.name, tries: x.tries || 0, at: 0 }); return; }
             var file = x.file instanceof File ? x.file : new File([x.file], x.name, { type: x.type });
             list.push({ id: x.id, carId: x.carId, file: file, name: x.name, kind: x.kind, parent: x.parent || '', status: 'wait', err: '' });
           });
-          BA.emit('uploads'); BA.emit('status'); next(); resolve();
+          BA.emit('uploads'); BA.emit('status'); next(); zNext(); resolve();
         };
         r.onerror = function () { resolve(); };
       });
@@ -310,7 +347,7 @@
     var any = false;
     list.forEach(function (x) { if (x.status === 'error' && x.retryable && x.file) { x.status = 'wait'; x.err = ''; any = true; } });
     if (any) { BA.emit('uploads'); BA.emit('status'); }
-    next();
+    next(); zNext();
   };
   BA.on('qprogress', function () { next(); });   // en ændring i køen blev sendt (fx "opret bil"): filer, der ventede på den, kan nu sendes
   window.addEventListener('online', function () { if (A.hasKey()) UP.kick(); });
@@ -318,11 +355,12 @@
   setInterval(function () { if (A.hasKey() && document.visibilityState === 'visible') UP.kick(); }, 30000);
   UP.clearDone = function () { list = list.filter(function (x) { return x.status !== 'done'; }); BA.emit('uploads'); };
 
+  // En fil sendes først, når bilen findes på serveren: ligger der en ikke-sendt ændring for bilen i køen (fx "opret bil"), venter filen.
+  function nextUpload() { return list.filter(function (x) { return x.status === 'wait' && !BA.store.hasPendingFor(x.carId, x.parent); })[0]; }
   function next() {
     if (running) return;
-    // En fil sendes først, når bilen findes på serveren: ligger der en ikke-sendt ændring for bilen i køen (fx "opret bil"), venter filen.
-    var e = list.filter(function (x) { return x.status === 'wait' && !BA.store.hasPendingFor(x.carId, x.parent); })[0];
-    if (!e) return;
+    var e = nextUpload();
+    if (!e) { zNext(); return; }
     running = true;
     e.status = 'prep'; BA.emit('uploads'); BA.emit('status');
     var prep;
@@ -337,10 +375,16 @@
       e.status = 'send'; BA.emit('uploads');
       return A.call('uploadFile', { id: e.id, carId: e.carId, name: p.name, kind: p.kind, mime: p.mime, data: p.data, thumb: p.thumb, parent: e.parent }, { timeout: 175000 });
     }).then(function (res) {
-      e.status = 'done'; e.file = null; unkeep(e.id);
+      // Billedet er sikkert på serveren. Zoom er et ekstra skridt bagefter: går det galt, er alt som uden zoom.
+      var zoomIt = false;
+      try { zoomIt = e.kind === 'photo' && !e.parent && (!BA.S.serverVersion || zOn()) && res && res.item && !res.item.crop; } catch (er) { zoomIt = false; }
+      var file = e.file;
+      e.status = 'done'; e.file = null;
+      if (!zoomIt) unkeep(e.id);
       BA.store.applyUpload(res);
+      if (zoomIt) zAdd(e, file);
       running = false; BA.emit('uploads'); BA.emit('status');
-      setTimeout(function () { UP.dismiss(e.id); }, 5000);
+      setTimeout(function () { list = list.filter(function (x) { return x !== e; }); BA.emit('uploads'); BA.emit('status'); }, 5000);
       next();
     }, function (err) {
       e.status = 'error'; e.err = err.message || 'Filen blev ikke sendt.';
@@ -353,6 +397,92 @@
       next();
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Automatisk zoom, EFTER at billedet er sendt (originalen er altid i hus først). Se zoom.js.
+  // Filen bliver i telefonen, til zoom er gjort, så billedet kan beskæres fra fuld størrelse. Intet her kan stoppe eller fejle en upload.
+  // ---------------------------------------------------------------------------
+  var zq = [], zRunning = false, Z_TRIES = 3, Z_SERVER = 11;
+  function zPct() { var n = BA.S.settings && BA.S.settings.zoomPct; return n === undefined || n === null ? 90 : Number(n); }
+  UP.zoomPct = function () { return zPct() || 90; };
+  UP.zoomServer = function () { return BA.S.serverVersion >= Z_SERVER; };
+  function zOn() { return UP.zoomServer() && zPct() > 0 && !!BA.zoom && U.safeStore.get('ba.zoomOff') !== '1'; }
+  UP.zoomWaiting = function (carId) { return zq.filter(function (x) { return x.carId === carId; }).length; };
+  UP.zoomIdle = function () { return !zRunning && !zq.length; };
+  /** Er appen gået ned flere gange midt i en zoom (for lidt hukommelse), slås den fra på denne enhed. */
+  UP.zoomBroken = function () { return U.safeStore.get('ba.zoomOff') === '1'; };
+  UP.zoomRepair = function () { U.safeStore.set('ba.zoomOff', ''); U.safeStore.set('ba.zoomBusy', ''); U.safeStore.set('ba.zoomCrash', ''); };
+  // zoomBusy står kun, mens der arbejdes OG appen er fremme. Står den ved opstart, gik appen ned midt i en zoom (også under hentning af modellen).
+  var zCpu = false;
+  function zBusy(on) { zCpu = on; U.safeStore.set('ba.zoomBusy', on && document.visibilityState === 'visible' ? '1' : ''); }
+  (function () {
+    if (U.safeStore.get('ba.zoomBusy') !== '1') return;
+    var n = (Number(U.safeStore.get('ba.zoomCrash')) || 0) + 1;
+    U.safeStore.set('ba.zoomBusy', ''); U.safeStore.set('ba.zoomCrash', String(n));
+    if (n >= 3) U.safeStore.set('ba.zoomOff', '1');
+  })();
+  document.addEventListener('visibilitychange', function () { if (zCpu) zBusy(true); });   // lægges appen i baggrunden, er det ikke et nedbrud, hvis den lukkes dér
+  window.addEventListener('pagehide', function () { U.safeStore.set('ba.zoomBusy', ''); });
+  var zTimeouts = 0, zPause = 0;
+  function zKeep(z) {
+    return upOpen().then(function (d) {
+      if (!d || !z.file) return;
+      return new Promise(function (resolve) {
+        try {
+          var tx = d.transaction('u', 'readwrite');
+          tx.objectStore('u').put({ id: z.id, carId: z.carId, name: z.name, kind: 'photo', parent: '', type: z.file.type || '', file: z.file, stage: 'zoom', tries: z.tries });
+          tx.oncomplete = tx.onerror = tx.onabort = function () { resolve(); };
+        } catch (err) { resolve(); }
+      });
+    });
+  }
+  function zAdd(e, file) {
+    var z = { id: e.id, carId: e.carId, file: file, name: e.name, tries: 0, at: 0 };
+    zq.push(z); zKeep(z); zNext();
+  }
+  function zDrop(z) { zq = zq.filter(function (x) { return x !== z; }); unkeep(z.id); BA.emit('uploads'); }
+  function withTimeout(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var t = setTimeout(function () { var er = new Error('Det tog for lang tid.'); er.timeout = true; reject(er); }, ms);
+      p.then(function (v) { clearTimeout(t); resolve(v); }, function (er) { clearTimeout(t); reject(er); });
+    });
+  }
+  function zNext() {
+    if (zRunning || !zq.length || !A.hasKey() || document.visibilityState !== 'visible') return;
+    if (BA.S.serverVersion && !zOn()) { zq.slice().forEach(zDrop); return; }   // slået fra: billederne er sendt og bliver, som de er
+    if (!zOn()) return;
+    if (running || nextUpload()) return;          // uploads går altid først; next() kalder hertil, når der ikke er flere
+    var t = Date.now(), z = zq.filter(function (x) { return x.at <= t; })[0];
+    if (!z || zPause > t) return;
+    if (z.tries >= Z_TRIES) { zDrop(z); zNext(); return; }   // prøvet nok (fx gået ned hver gang): billedet bliver, som det er
+    var item = BA.store.item(z.id);
+    if (S_loaded() && (!item || item.deleted || item.crop)) { zDrop(z); zNext(); return; }
+    zRunning = true;
+    z.tries++;
+    var netFail = false, stopped = false;
+    zKeep(z).then(function () {                  // forsøget tælles FØR arbejdet, så en nedlukning midt i det ikke kan gentage sig i det uendelige
+      if (z.ready) return z.ready;
+      zBusy(true);
+      return withTimeout(BA.zoom.load(), 240000).then(null, function (er) { netFail = !er.device; throw er; }).then(function () {
+        return oneAtATime(function () {
+          return withTimeout(open(z.file).then(function (img) {
+            return BA.zoom.analyse(img, zPct(), function () { return running || !!nextUpload(); }).then(function (r) { return r.crop ? IMG.cropped(img, r.crop) : null; });
+          }), 25000).then(null, function (er) { if (er.lost) netFail = true; if (er.stop) stopped = true; if (er.timeout && ++zTimeouts >= 2) { zPause = Date.now() + 600000; zTimeouts = 0; } throw er; });
+        });
+      }).then(function (v) { zBusy(false); zTimeouts = 0; U.safeStore.set('ba.zoomCrash', ''); return v; }, function (er) { zBusy(false); throw er; });
+    }).then(function (p) {
+      if (!p) return null;                       // ikke et udvendigt billede af hele bilen (eller tvivl): røres ikke
+      z.ready = p;
+      return A.call('zoomPhoto', { id: z.id, data: p.data, thumb: p.thumb, crop: p.crop, by: 'auto' }, { timeout: 175000 })
+        .then(function (res) { BA.store.applyUpload(res); }, function (er) { netFail = /^(NET|BUSY|SERVER|AUTH|SETUP)$/.test(er.code || ''); if (!netFail) z.tries = Z_TRIES; throw er; });
+    }).then(function () { zDrop(z); }, function () {
+      if (stopped) { z.tries--; zKeep(z); }      // en upload kom til: prøves igen, når den er sendt
+      else if (netFail && z.tries < 20) { z.at = Date.now() + 30000; z.tries--; z.net = (z.net || 0) + 1; if (z.net > 40) zDrop(z); else zKeep(z); }
+      else if (z.tries >= Z_TRIES) zDrop(z);     // billedet er sendt og bliver, som det er; knappen "Zoom billeder" kan bruges senere
+      else z.at = Date.now() + 20000;
+    }).then(function () { zRunning = false; BA.emit('uploads'); next(); });
+  }
+  function S_loaded() { return !!BA.S.loaded; }
 
   // ---------------------------------------------------------------------------
   // Zip (uden komprimering – billeder er allerede komprimeret)
@@ -399,7 +529,7 @@
       if (onProgress) onProgress(i, photos.length);
       return IMG.file(p.id).then(function (f) {
         return f.blob.arrayBuffer().then(function (buf) {
-          var name = String(p.name || 'billede').replace(/[\\\/:*?"<>|]/g, '_'), n = name, k = 2;
+          var name = String((p.zoomOn && f.name) || p.name || 'billede').replace(/[\\\/:*?"<>|]/g, '_'), n = name, k = 2;
           while (used[n.toLowerCase()]) n = name.replace(/(\.[^.]*)?$/, ' (' + (k++) + ')$1');
           used[n.toLowerCase()] = true;
           out.push({ name: n, bytes: new Uint8Array(buf) });

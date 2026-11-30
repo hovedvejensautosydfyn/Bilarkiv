@@ -117,7 +117,7 @@
     }
     var claimsN = BA.store.itemsOf(c.id, 'reklamation').length;
     return '<a class="carcard" href="#/bil/' + esc(c.id) + '">' +
-      '<div class="ph">' + (cover ? '<img data-iid="' + esc(cover.id) + '" alt="" data-ph="Intet billede">' : 'Intet billede endnu') + '<span class="st chip ' + BA.statusClass(c.status) + '">' + esc(r.broker && c.status === 'Købt' ? 'Aftale' : BA.statusLabel(c.status)) + '</span></div>' +
+      '<div class="ph">' + (cover ? '<img data-iid="' + esc(cover.id) + '" data-iv="' + (cover.imgRev || 0) + '" alt="" data-ph="Intet billede">' : 'Intet billede endnu') + '<span class="st chip ' + BA.statusClass(c.status) + '">' + esc(r.broker && c.status === 'Købt' ? 'Aftale' : BA.statusLabel(c.status)) + '</span></div>' +
       '<div class="cb"><div class="row between">' + U.plate(c.reg) + days + (sold && claimsN ? '<span class="chip bad">' + claimsN + ' reklamation' + (claimsN > 1 ? 'er' : '') + '</span>' : '') + '</div>' +
       '<h3>' + esc(c.model || 'Uden navn') + '</h3><div class="sub">' + esc(sub || ' ') + '</div>' + adRow(c) +
       '<dl class="kv">' + kv.map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('') + '</dl></div></a>';
@@ -435,6 +435,8 @@
       '<div class="field"><label for="s-minProfit">Advar hvis forventet avance før brugtmoms er under (kr)</label><input id="s-minProfit" data-s="minProfit" inputmode="decimal" value="' + esc(U.num(st.minProfit)) + '"></div></div>' +
       '<div class="grid2"><div class="field"><label for="s-vat">Brugtmoms (%)</label><input id="s-vat" data-s="vat" inputmode="decimal" value="' + esc(U.num(st.vat * 100)) + '"></div>' +
       '<div class="field"><label for="s-sellerName">Sælgerens navn (på papirer)</label><input id="s-sellerName" data-s="sellerName" maxlength="60" value="' + esc(st.sellerName) + '"></div></div>' +
+      (BA.up.zoomServer() && st.zoomPct !== undefined ? '<div class="field"><label for="s-zoomPct">Billedzoom: så meget fylder bilen i bredden (%) – 0 slår automatisk zoom fra</label><input id="s-zoomPct" data-s="zoomPct" inputmode="numeric" value="' + esc(st.zoomPct) + '"></div>' : '') +
+      (BA.up.zoomBroken() ? '<p class="small" style="margin:0 0 8px">Automatisk zoom er slået fra på denne enhed, fordi appen lukkede ned undervejs. <button type="button" class="btn small" id="m-zoomfix">Slå til igen</button></p>' : '') +
       '<div class="errtxt" id="s-err" role="alert"></div></div>' +
       '<div class="card"><div class="hd"><h2>To-do og påmindelser</h2></div>' +
       '<div class="grid2"><div class="field"><label for="s-priceCheckDays">Tjek prisen efter (dage, med komma imellem)</label><input id="s-priceCheckDays" data-s="priceCheckDays" inputmode="numeric" value="' + esc((st.priceCheckDays || [30, 45, 60]).join(', ')) + '"></div>' +
@@ -548,6 +550,9 @@
       e.textContent = ''; U.safeStore.set('ba.server', v); BA.store.retry(); BA.toast('Adressen er gemt.');
     };
 
+    var zfix = $('#m-zoomfix', root);
+    if (zfix) zfix.onclick = function () { BA.up.zoomRepair(); BA.toast('Automatisk zoom er slået til igen.'); V.mere(root); };
+
     // mål og regler: gemmes, når feltet forlades
     U.$$('[data-s]', root).forEach(function (el) {
       el.onchange = function () {
@@ -565,6 +570,10 @@
           if (!nums.length || nums.length > 10 || nums.some(function (n) { return n === null || Math.floor(n) !== n || n < 1 || n > 3650; })) { el.classList.add('invalid'); err.textContent = 'Skriv hele dage med komma imellem, fx 30, 45, 60.'; return; }
           el.classList.remove('invalid');
           val = nums.filter(function (n, i) { return nums.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        } else if (k === 'zoomPct') {
+          var zn = U.pnum(el.value);
+          if (zn === null || Math.floor(zn) !== zn || (zn !== 0 && (zn < 60 || zn > 95))) { el.classList.add('invalid'); err.textContent = 'Skriv et helt tal mellem 60 og 95 (eller 0 for at slå det fra).'; return; }
+          el.classList.remove('invalid'); val = zn;
         } else if (k === 'chargeHours' || k === 'morningHour') {
           var hn = U.pnum(el.value), lo = k === 'chargeHours' ? 1 : 0, hi = k === 'chargeHours' ? 240 : 23;
           if (hn === null || Math.floor(hn) !== hn || hn < lo || hn > hi) { el.classList.add('invalid'); err.textContent = 'Skriv et helt tal mellem ' + lo + ' og ' + hi + '.'; return; }

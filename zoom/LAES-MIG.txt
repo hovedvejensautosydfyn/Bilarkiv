@@ -1,0 +1,10 @@
+Billedzoom i Bilarkiv: tredjepartsfiler (alle Apache License 2.0, se LICENSE-2.0.txt)
+
+tf.min.js         TensorFlow.js 3.21.0, Copyright Google LLC, fra npm @tensorflow/tfjs@3.21.0/dist/tf.min.js
+                  AENDRET: Function("r","regeneratorRuntime = r")(t) er erstattet af (window.regeneratorRuntime=t),
+                  saa appens sikkerhedsregel (CSP uden 'unsafe-eval') ikke skal svaekkes.
+coco-ssd.min.js   @tensorflow-models/coco-ssd 2.2.2, Copyright Google LLC, uaendret fra npm
+model/            ssd_mobilenet_v2 (COCO) fra https://storage.googleapis.com/tfjs-models/savedmodel/ssd_mobilenet_v2/
+                  AENDRET: vaegtene er gemt som float16 i stedet for float32 (34 MB i stedet for 67 MB).
+
+Filerne hentes kun, naar et billede skal zoomes, og gemmes i cachen bilarkiv-zoom-1 (se sw.js). Aendres de, skal cachens tal taelles op.
