@@ -89,7 +89,7 @@
         throw err;
       }, function (err) {
         clearTimeout(timer);
-        if (err && err.code) throw err;
+        if (err && typeof err.code === 'string') throw err;   // browserens afbrydelse (AbortError) har tallet 20 og skal blive til NET
         setOnline(false);
         throw apiErr(err && err.name === 'AbortError' ? 'Serveren svarer ikke lige nu.' : 'Ingen forbindelse.', 'NET');
       });
@@ -415,6 +415,7 @@
     }, function (err) {
       next.inFlight = false;
       if (temporary(err)) {
+        delete next.payload.confirmResend;   // et ja til "send igen" gælder ét forsøg: kom svaret ikke frem, kan mailen være gået, så du skal spørges igen
         // Vent længere og længere (30 sek., 1, 2, 4 … højst 10 min.), så et stort bilag på dårligt net ikke sendes igen hvert halve minut
         next.tries = (next.tries || 0) + 1;
         var wait = Math.min(30000 * Math.pow(2, next.tries - 1), 600000);

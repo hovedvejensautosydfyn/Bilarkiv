@@ -1,7 +1,7 @@
 // Bilagsappens egne filer, så den kan åbnes uden internet. Altid nettet først, ellers den gemte udgave.
 // Kun /Bilarkiv/bilag/ (scope). Rydder KUN sine egne gamle versioner (Bilarkivs cache "bilarkiv-app-…" røres aldrig).
 // Kald til serveren (script.google.com) gemmes aldrig.
-var CACHE = 'bilag-app-v1';
+var CACHE = 'bilag-app-v2';
 var FILES = ['./', 'index.html', 'bilag.css', 'bilag-pdf.js', 'bilag.js', 'icons/bilag-180.png', 'icons/bilag-192.png'];
 
 self.addEventListener('install', function (e) {

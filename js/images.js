@@ -345,7 +345,7 @@
   /** Prøv igen med dem, der fejlede på grund af nettet eller serveren. */
   UP.kick = function () {
     var any = false;
-    list.forEach(function (x) { if (x.status === 'error' && x.retryable && x.file) { x.status = 'wait'; x.err = ''; any = true; } });
+    list.forEach(function (x) { if (x.status === 'error' && x.retryable && x.file && !(x.notBefore > Date.now())) { x.status = 'wait'; x.err = ''; any = true; } });
     if (any) { BA.emit('uploads'); BA.emit('status'); }
     next(); zNext();
   };
@@ -392,6 +392,8 @@
       // men SLETTES ALDRIG fra telefonen af sig selv: den bliver liggende (og vises under Mere), til den er sendt, eller brugeren selv fjerner den.
       // Fejl ved at gøre filen klar (fx HEIC, der ikke kan læses) er endelige; "bilen findes ikke" er midlertidigt, hvis bilen stadig findes i telefonen (den er måske endnu ikke oprettet på serveren).
       e.retryable = !err.prep && (/^(NET|BUSY|SERVER|SETUP|AUTH)$/.test(err.code || '') || (err.code === 'NOTFOUND' && !!BA.store.car(e.carId)));
+      // Nåede filen ikke frem på 3 minutter (fx en stor video på svagt net), ventes der længere og længere fra 2. gang (1, 2, 4 … højst 10 min.). "Prøv igen" virker altid med det samme.
+      if (err.timeout) { e.late = (e.late || 0) + 1; e.notBefore = e.late > 1 ? Date.now() + Math.min(600000, 30000 * Math.pow(2, e.late - 1)) : 0; }
       if (err.prep) e.err = e.err + ' Gør den til en JPG først, og prøv igen.';
       running = false; BA.emit('uploads'); BA.emit('status');
       next();

@@ -125,8 +125,8 @@
         throw err;
       }, function (err) {
         clearTimeout(timer);
-        if (err && err.code) throw err;
-        if (err && err.name === 'AbortError') throw apiErr('Serveren svarer ikke lige nu. Prøv igen om lidt.', 'NET');
+        if (err && typeof err.code === 'string') throw err;   // kun vores egne fejl har en tekstkode. Browserens afbrydelse (AbortError) har tallet 20 og skal blive til NET, så der prøves igen
+        if (err && err.name === 'AbortError') { var late = apiErr('Serveren svarer ikke lige nu. Prøv igen om lidt.', 'NET'); late.timeout = true; throw late; }
         throw apiErr('Ingen forbindelse. Tjek internettet og prøv igen.', 'NET');
       });
   };
@@ -378,6 +378,7 @@
     return A.call('getState', arg).then(function (res) {
       refreshing = false;
       if (epoch !== startEpoch || Q.length || pumping) { setTimeout(BA.store.refresh, 400); return; }
+      S.error = '';   // hentningen lykkedes: en gammel fejltekst må ikke blive stående
       noteServerVersion(res.serverVersion);
       if (res.unchanged) {
         // Intet nyt: ingen data at tegne om.
