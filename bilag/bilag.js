@@ -390,7 +390,7 @@
   // ---------- køen: send én ad gangen ----------
   var pumping = false, retryT = 0;
   function pump() {
-    if (pumping) return;
+    if (pumping || !store.get(LS.key)) return;   // uden adgang sendes intet (ellers kører samme bilag i ring); start() sætter køen i gang igen efter ny kode
     var now = Date.now(), next = S.queue.filter(function (e) { return e.state === 'waiting' && !(e.retryAt > now); })[0];
     if (!next) {
       // Intet er klar nu: sæt uret til det første, der bliver klar (et fælles ur må ikke glemme et bilag, der venter længere)
