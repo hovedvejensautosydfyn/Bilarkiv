@@ -75,8 +75,9 @@
   function call(fn, arg, timeout) {
     var url = store.get(LS.server);
     if (!url) return Promise.reject(apiErr('Appen kender ikke serveren.', 'SETUP'));
+    var key = fn === 'pair' ? '' : store.get(LS.key) || '';
     var ctrl = new AbortController(), timer = setTimeout(function () { ctrl.abort(); }, timeout || 45000);
-    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: arg === undefined ? [] : [arg], key: fn === 'pair' ? '' : store.get(LS.key) || '' }),
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: arg === undefined ? [] : [arg], key: key }),
       redirect: 'follow', cache: 'no-store', credentials: 'omit', signal: ctrl.signal })
       .then(function (res) { return res.text(); })
       .then(function (text) {
@@ -85,7 +86,9 @@
         if (!j || typeof j.ok !== 'boolean') throw apiErr('Serveren svarede ikke som forventet. Prøv igen om lidt.', 'BUSY');
         if (j.ok) return j.data;
         var err = apiErr(String(j.error || 'Noget gik galt.'), String(j.code || 'SERVER'));
-        if (err.code === 'AUTH' && fn !== 'pair') lostLogin(err.message);
+        // Et sent svar på en GAMMEL nøgle må ikke slette en ny, og login-siden må ikke tegnes om, mens koden tastes
+        var cur = store.get(LS.key) || '';
+        if (err.code === 'AUTH' && fn !== 'pair' && (cur === key || !cur)) { if ($('#app').hidden) store.del(LS.key); else lostLogin(err.message); }
         throw err;
       }, function (err) {
         clearTimeout(timer);
@@ -374,7 +377,7 @@
       S.queue.push(entry);
       resetForm();
       toast(entry.kind === 'time' ? 'Gemmer timerne …' : 'Sender bilaget …');
-      renderStatus(); pump();
+      showStatus(); pump();
     });
   }
   function resetForm() {
@@ -398,20 +401,21 @@
       if (at) retryLater(at - now);
       return;
     }
-    pumping = true; next.inFlight = true; renderStatus();
-    var p = next.kind === 'time' ? call('addItem', next.payload) : call('sendBilag', next.payload, 180000);
+    pumping = true; next.inFlight = true; showStatus();
+    // Promise.resolve().then: også en fejl, der kastes med det samme (fx for lidt hukommelse), bliver fanget nedenfor
+    var p = Promise.resolve().then(function () { return next.kind === 'time' ? call('addItem', next.payload) : call('sendBilag', next.payload, 180000); });
     p.then(function (r) {
       next.inFlight = false;
-      if (next.kind === 'time') { toast('Timerne er gemt i Bilarkiv.'); return drop(next); }
-      next.retryAt = 0;
+      if (next.kind === 'time') { toast('Timerne er gemt i Bilarkiv.'); return soon(drop(next)); }
       var b = r.bilag;
+      if (!b || !b.id) throw new Error('svar uden bilag');
       mergeServer(b);
-      next.tries = 0;
-      if (b.mail === 'sent') { S.ready = true; toast(b.fixed === 'conflict' ? 'Sendt. Men beløbet på posten blev ikke rettet: en anden havde ændret det.' : 'Bilaget er sendt til e-conomic.'); return drop(next); }
+      next.retryAt = 0; next.tries = 0;
+      if (b.mail === 'sent') { S.ready = true; toast(b.fixed === 'conflict' ? 'Sendt. Men beløbet på posten blev ikke rettet: en anden havde ændret det.' : 'Bilaget er sendt til e-conomic.'); return soon(drop(next)); }
       next.state = b.mail === 'unknown' ? 'unknown' : 'failed'; next.error = b.error || '';
       delete next.payload.confirmResend; delete next.payload.markSent;
       if (b.saved) delete next.payload.data;   // serveren har filen; spar plads i telefonen
-      return qPut(next);
+      return soon(qPut(next));
     }, function (err) {
       next.inFlight = false;
       if (temporary(err)) {
@@ -420,19 +424,32 @@
         next.tries = (next.tries || 0) + 1;
         var wait = Math.min(30000 * Math.pow(2, next.tries - 1), 600000);
         next.error = err.message + ' Prøver igen om ' + (wait < 60000 ? Math.round(wait / 1000) + ' sek.' : Math.round(wait / 60000) + ' min.') + ' (forsøg ' + next.tries + ').';
-        next.retryAt = Date.now() + wait; retryLater(wait); return qPut(next);
+        next.retryAt = Date.now() + wait; retryLater(wait); return soon(qPut(next));
       }
       if (err.code === 'AUTH') return;
+      if (typeof err.code !== 'string') throw err;   // ikke serverens svar, men en uventet fejl i telefonen
       next.state = 'rejected'; next.error = err.message;
-      return qPut(next);
-    }).then(function () { pumping = false; renderStatus(); pump(); });
+      return soon(qPut(next));
+    }).then(null, function () {
+      // Uventet fejl (fx et svar uden indhold): bilaget bliver liggende og prøves igen senere med samme id. Køen må aldrig gå i stå.
+      next.inFlight = false; next.tries = (next.tries || 0) + 1;
+      delete next.payload.confirmResend;
+      var later = Math.min(30000 * Math.pow(2, next.tries - 1), 600000);
+      next.error = 'Uventet svar. Prøver igen senere (forsøg ' + next.tries + ').';
+      next.retryAt = Date.now() + later; retryLater(later); return soon(qPut(next));
+    }).then(done, done);
+    function done() { pumping = false; showStatus(); pump(); }
   }
+  /** En fejl i visningen må aldrig standse køen. */
+  function showStatus() { try { renderStatus(); } catch (e) { /* vises næste gang */ } }
+  /** Telefonens lager kan i sjældne tilfælde undlade at svare: vent højst 20 sek., så køen ikke går i stå. Køen i hukommelsen er rettet i forvejen. */
+  function soon(p) { return Promise.race([p, new Promise(function (resolve) { setTimeout(resolve, 20000); })]); }
   function retryLater(ms) { clearTimeout(retryT); retryT = setTimeout(pump, (ms || 30000) + 500); }
   /** Prøv alt, der venter på net, nu (net tilbage, appen åbnet igen, Opdatér). */
   function retryNow() { S.queue.forEach(function (e) { e.retryAt = 0; }); pump(); }
   function drop(e) { S.queue = S.queue.filter(function (x) { return x.id !== e.id; }); return qDel(e.id); }
   function mergeServer(b) { S.bilag = [b].concat(S.bilag.filter(function (x) { return x.id !== b.id; })); }
-  window.addEventListener('online', function () { setOnline(true); retryNow(); loadState(); });
+  window.addEventListener('online', function () { setOnline(true); if (store.get(LS.key)) { retryNow(); loadState(); } });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && store.get(LS.key)) { retryNow(); loadState(); } });
 
   /** Send igen (fejlede) eller efter du har tjekket e-conomic (uvist). Virker også for et bilag, telefonen ikke selv har i køen. */
@@ -448,7 +465,7 @@
     if (how === 'confirm') e.payload.confirmResend = true;
     if (how === 'mark') e.payload.markSent = true; else delete e.payload.markSent;
     e.state = 'waiting'; e.error = ''; e.retryAt = 0;
-    qPut(e).then(function () { renderStatus(); pump(); });
+    qPut(e).then(function () { showStatus(); pump(); });
   }
   function removeLocal(id) {
     var e = S.queue.filter(function (x) { return x.id === id; })[0];
@@ -494,7 +511,7 @@
     renderCars(); renderCounted(); renderForm(); renderPages();
     qAll().then(function (q) {
       S.queue = q.map(function (e) { e.inFlight = false; e.retryAt = 0; return e; });   // appen er lige åbnet: prøv alt, der venter, med det samme
-      renderStatus(); pump(); loadState();
+      showStatus(); pump(); loadState();
     });
   }
   if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(function () { /* virker uden */ }); } catch (e) { /* virker uden */ } }
