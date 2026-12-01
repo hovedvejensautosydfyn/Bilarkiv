@@ -559,7 +559,7 @@
         var dv = a.vals || {}, dlabel = (BA.docs && BA.docs.SPECS[a.kind] && BA.docs.SPECS[a.kind].label) || 'dokument';
         return { title: 'PDF: ' + dlabel + ' på ' + carLabel(a.carId), lines: [dv.custName || dv.buyerName ? 'Navn: ' + (dv.custName || dv.buyerName) : '', dv.price ? 'Pris: ' + dv.price + ' kr.' : '', dv.sigCust ? 'Med underskrift' : ''].filter(Boolean) };
       }
-      case 'setWebLink': return { title: 'Kobling til h-auto.dk for ' + carLabel(a.id), lines: [a.web ? 'Bil på h-auto.dk: ' + a.web.id + (a.web.name ? ' (' + a.web.name + ')' : '') : 'Koblingen fjernes'] };
+      case 'setWebLink': return { title: (a.web && a.web.url ? 'Link på prisskilt for ' : a.web ? 'Kobling til h-auto.dk for ' : 'Kundesidens link/kobling for ') + carLabel(a.id), lines: [a.web && a.web.url ? 'Frit link: ' + a.web.url : a.web ? 'Bil på h-auto.dk: ' + a.web.id + (a.web.name ? ' (' + a.web.name + ')' : '') : 'Koblingen fjernes'] };
       case 'makeSign': return { title: 'Prisskilt på ' + carLabel(a.carId), lines: ['Pris: ' + U.kr(a.price), 'VIGTIGT: QR-koden på det printede skilt virker først, når dette er gemt. Tryk Send igen.', 'Sletter du det, virker QR-koden på skiltet aldrig – så skal du printe et nyt skilt.'] };
     }
     return { title: op.fn, lines: [] };
@@ -794,10 +794,15 @@
     enqueue('makeSign', { id: id, carId: carId, code: code, opts: opts, price: price, madeAt: t, data: pdfBase64 }, { k: 'sign', id: carId, sign: sign });
     return id;
   };
-  /** Kobler bilen til dens side på h-auto.dk (web = { id, mode, name } eller null). Går gennem køen; vises med det samme. */
+  /** Kobler bilen til dens side på h-auto.dk (web = { id, mode, name }, et frit link { url, mode } eller null). Går gennem køen; vises med det samme. */
   BA.store.setWebLink = function (carId, web) {
-    var send = web ? { id: web.id, mode: web.mode, name: String(web.name || '').slice(0, 120) } : null;
-    var shown = web ? { id: web.id, mode: web.mode, name: send.name, at: now(), by: person() } : null;
+    var send = web && web.url ? { id: '', url: web.url, mode: web.mode, name: '' } : web ? { id: web.id, mode: web.mode, name: String(web.name || '').slice(0, 120) } : null;
+    var shown = web ? { id: send.id, mode: web.mode, name: send.name, at: now(), by: person() } : null;
+    if (shown && send.url) {
+      shown.url = send.url;
+      var oc = BA.store.car(carId), ow = oc && oc.extra && oc.extra.web, hid = ow ? ow.id || ow.hid : '';   // som serveren: bilens nummer på h-auto.dk huskes
+      if (hid) shown.hid = hid;
+    }
     enqueue('setWebLink', { id: carId, web: send }, { k: 'web', id: carId, web: shown });
   };
   /** Kender serveren koden (står den på bilen, som serveren sidst sendte – ikke kun i telefonens overlejring)? */

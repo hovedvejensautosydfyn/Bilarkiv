@@ -82,7 +82,8 @@
     if (s && s.price) {
       var changed = +car.listPrice > 0 && +car.listPrice !== +s.price;
       var wl = car.extra && car.extra.web;
-      if (wl && wl.id) h += '<div class="muted small" style="margin-top:6px">QR-koden: ' + (wl.mode === 'redirect' ? 'sender kunden direkte til bilens side på h-auto.dk' : 'kundesiden har en knap til h-auto.dk') + '</div>';
+      if (wl && wl.url) h += '<div class="muted small" style="margin-top:6px">QR-koden: ' + (wl.mode === 'redirect' ? 'sender kunden direkte til ' : 'kundesiden har en knap til ') + esc(SG().freeHost(wl.url)) + '</div>';
+      else if (wl && wl.id) h += '<div class="muted small" style="margin-top:6px">QR-koden: ' + (wl.mode === 'redirect' ? 'sender kunden direkte til bilens side på h-auto.dk' : 'kundesiden har en knap til h-auto.dk') + '</div>';
       h += '<div class="muted small" style="margin-top:6px">Sidste prisskilt: ' + esc(U.fmtLocal(s.at)) + ', ' + esc(SG().priceText(s.price)) + (changed ? ' · <span class="neg">prisen er ændret – print et nyt</span>' : '') + '</div>';
     }
     return h;
@@ -117,6 +118,7 @@
         '<div class="btnrow"><button type="button" class="btn" id="sg-share">🖨️ Udskriv / del igen</button><button type="button" class="btn" id="sg-open">Åbn PDF</button></div></div>' +
       '<div class="actions"><button type="button" class="btn" data-close>Luk</button><button type="button" class="btn primary" id="sg-make"' + (price > 0 ? '' : ' disabled') + '>Lav PDF og print</button></div>';
 
+    var onClose = null;
     BA.modal('Prisskilt – ' + (car.model || 'bil'), html, function (box, close, api) {
       api.el.querySelector('.modal').classList.add('wide');
       function avail() { return SG().badges(car, udstyr, o, U.today()); }
@@ -188,6 +190,7 @@
       $('#sg-make', box).onclick = function () {
         var r = render();
         if (!r || !(price > 0)) return;
+        if (freeUnsaved() && !saveFree()) { BA.toast('Skiltet er ikke lavet: ret linket, eller tryk Annullér ved linket.', { long: true }); return; }   // et link, der er skrevet, men ikke gemt endnu, hører med
         var bin = SG().toPdf(r.layout.ops, 'Prisskilt ' + (car.model || '')), name = fileName(car), blob = pdfBlob(bin);
         BA.store.makeSign(car.id, code, r.opts, price, btoa(bin));
         made = { blob: blob, name: name };
@@ -197,11 +200,23 @@
       };
       // ---------- kobling til bilens side på h-auto.dk ----------
       var webList = null, webErr = '', webPick = false, webMode = 'redirect';
-      function curWeb() { var c = BA.store.car(car.id) || car; var w = c.extra && c.extra.web; return w && w.id ? w : null; }
+      function curWeb() { var c = BA.store.car(car.id) || car; var w = c.extra && c.extra.web; return w && (w.id || w.url) ? w : null; }
+      // Frit link (kræver server 12): skrives selv, fx bilens annonce på Bilbasen
+      var freeOpen = false, freeErr = '', freeText = null, freeMode = 'redirect', freeStart = { u: '', m: 'redirect' };
+      function canFree() { return BA.S.serverVersion >= 12; }
+      function freeHtml(w) {
+        if (!canFree()) return BA.S.serverVersion ? '' : '<div class="muted small" style="margin-top:6px">Du kan skrive dit eget link, når der er forbindelse.</div>';
+        if (!freeOpen) return '<button type="button" class="btn small ghost" id="sg-freeopen" style="margin-top:6px">' + (w && w.url ? 'Ret linket' : 'Skriv et andet link') + '</button>';
+        return '<div class="field" style="margin-top:8px"><label for="sg-freeurl">Link, kunden skal sendes til</label>' +
+          '<input id="sg-freeurl" aria-describedby="sg-freeerr" type="url" inputmode="url" maxlength="600" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="https://…"' + (freeErr ? ' class="invalid" aria-invalid="true"' : '') + ' value="' + esc(freeText !== null ? freeText : (w && w.url) || '') + '">' +
+          '<div class="errtxt" id="sg-freeerr" role="alert">' + esc(freeErr) + '</div></div>' + modeChips(freeMode, true, 'data-freemode') +
+          '<div class="btnrow" style="margin-top:6px"><button type="button" class="btn small primary" id="sg-freesave">Brug linket</button><button type="button" class="btn small" id="sg-freecancel">Annullér</button></div>';
+      }
+      function modeName(m, free) { return free ? (m === 'redirect' ? 'Send kunden direkte til linket' : 'Vis vores side med en knap til linket') : SG().WEB_MODE_NAMES[m]; }
       function webName(id) { var x = (webList || []).filter(function (v) { return v.id === id; })[0]; return x ? x.name + (x.price ? ' – ' + SG().fmtInt(x.price) + ' kr.' : '') : ''; }
-      function modeChips(sel) {
+      function modeChips(sel, free, attr) {
         return '<div class="chips" role="group" aria-label="Hvad kunden ser" style="margin-top:8px">' + SG().WEB_MODES.map(function (m) {
-          return '<button type="button" class="chip big' + (m === sel ? ' sel' : '') + '" data-webmode="' + m + '" aria-pressed="' + (m === sel) + '">' + esc(SG().WEB_MODE_NAMES[m]) + '</button>'; }).join('') + '</div>';
+          return '<button type="button" class="chip big' + (m === sel ? ' sel' : '') + '" ' + (attr || 'data-webmode') + '="' + m + '" aria-pressed="' + (m === sel) + '">' + esc(modeName(m, free)) + '</button>'; }).join('') + '</div>';
       }
       function selectHtml(selId) {
         var ms = SG().matchWeb(car, webList || []);
@@ -212,13 +227,21 @@
       }
       function drawWeb() {
         var el = $('#sg-webbody', box); if (!el) return;
-        var w = curWeb(), h = '';
-        if (w) {
+        var w = curWeb(), h = '', ae = document.activeElement, foc = freeOpen && ae && ae.id === 'sg-freeurl' ? [ae.selectionStart, ae.selectionEnd] : null;
+        if (freeOpen) keepFree();
+        if (w && w.url) {
+          webMode = w.mode;
+          h += '<div class="small" style="overflow-wrap:anywhere">Eget link: <a href="' + esc(SG().webHref(w)) + '" target="_blank" rel="noopener">' + esc(w.url) + '</a></div>' +
+            '<div class="muted small" style="margin-top:4px">Tryk på linket, og se, at det virker. Vi tjekker det ikke, så ret det her, hvis annoncen flyttes eller tages ned.</div>' +
+            (freeOpen ? '' : modeChips(w.mode, true)) +
+            '<div class="btnrow" style="margin-top:6px"><button type="button" class="btn small" id="sg-webchange">Brug bilens side på h-auto.dk</button><button type="button" class="btn small" id="sg-webdel">Fjern linket</button></div>' +
+            (webPick && webList && webList.length ? selectHtml(w.hid || '') : webPick ? '<div class="small ' + (webErr ? 'neg' : 'muted') + '" style="margin-top:6px">' + (webErr ? esc(webErr) : webList ? 'Der står ingen biler på h-auto.dk lige nu.' : 'Henter bilerne på h-auto.dk …') + '</div>' + (webErr || webList ? '<button type="button" class="btn small" id="sg-webretry" style="margin-top:4px">Prøv igen</button>' : '') : '');
+        } else if (w) {
           var nm = webName(w.id) || w.name || w.id, gone = webList && !webName(w.id);
           webMode = w.mode;
           h += '<div class="small">Koblet til <b>' + esc(nm) + '</b> · <a href="' + esc(SG().webUrl(w.id)) + '" target="_blank" rel="noopener">Åbn på h-auto.dk</a></div>' +
             (gone ? '<div class="small neg" style="margin-top:4px">Bilen står ikke på h-auto.dk lige nu – kunden får vores egen side, til den er tilbage.</div>' : '') +
-            modeChips(w.mode) +
+            (freeOpen ? '' : modeChips(w.mode)) +
             '<div class="btnrow" style="margin-top:6px"><button type="button" class="btn small" id="sg-webchange">Skift bil</button><button type="button" class="btn small" id="sg-webdel">Fjern kobling</button></div>' +
             (webPick && webList ? selectHtml(w.id) : '');
         } else if (webErr) {
@@ -231,18 +254,37 @@
         } else {
           var best = SG().matchWeb(car, webList)[0];
           if (best && best.score >= 5 && !webPick) {
-            h += '<div class="small">Forslag: <b>' + esc(best.name + (best.price ? ' – ' + SG().fmtInt(best.price) + ' kr.' : '')) + '</b></div>' + modeChips(webMode) +
+            h += '<div class="small">Forslag: <b>' + esc(best.name + (best.price ? ' – ' + SG().fmtInt(best.price) + ' kr.' : '')) + '</b></div>' + (freeOpen ? '' : modeChips(webMode)) +
               '<div class="btnrow" style="margin-top:6px"><button type="button" class="btn small primary" id="sg-webuse" data-id="' + esc(best.id) + '">Brug den</button><button type="button" class="btn small" id="sg-webchange">Vælg en anden</button></div>';
           } else {
-            h += '<div class="muted small">Vælg bilen på h-auto.dk (uden kobling ser kunden vores egen side):</div>' + modeChips(webMode) + selectHtml(best ? best.id : '');
+            h += '<div class="muted small">Vælg bilen på h-auto.dk (uden kobling ser kunden vores egen side):</div>' + (freeOpen ? '' : modeChips(webMode)) + selectHtml(best ? best.id : '');
           }
         }
-        el.innerHTML = h;
+        el.innerHTML = h + freeHtml(w);
+        if (foc) { var fi = $('#sg-freeurl', box); if (fi) { fi.focus(); try { fi.setSelectionRange(foc[0], foc[1]); } catch (e) { /* ikke muligt i alle browsere */ } } }
       }
+      function saveFree() {
+        var inp = $('#sg-freeurl', box), r = SG().cleanWeb({ url: inp.value, mode: freeMode });
+        if (!inp.value.trim()) r = { error: 'Skriv linket først.' };
+        freeText = inp.value; freeErr = r.error || '';
+        if (r.error) { $('#sg-freeerr', box).textContent = r.error; inp.classList.add('invalid'); inp.setAttribute('aria-invalid', 'true'); inp.focus(); return false; }
+        if (r.web.id) { var lw = (webList || []).filter(function (v) { return v.id === r.web.id; })[0]; r.web.name = lw ? lw.name : ''; }   // bilens egen side på h-auto.dk: en almindelig kobling
+        BA.store.setWebLink(car.id, r.web);
+        webMode = freeMode; freeOpen = false; freeText = null; webPick = false; drawWeb();
+        BA.toast(r.web.id ? 'Det er bilens side på h-auto.dk. Den er koblet.' : freeMode === 'redirect' ? 'Gemt. QR-koden sender nu kunden direkte til linket.' : 'Gemt. Kundesiden viser nu en knap til linket.', { long: true });
+        return true;
+      }
+      /** Er der skrevet et link, som ikke er gemt? */
+      function freeUnsaved() {
+        var i = $('#sg-freeurl', box);   // et urørt felt må ikke skrive oven på en nyere ændring fra en anden enhed
+        return !!(freeOpen && i && i.value.trim() && !(i.value.trim() === freeStart.u && freeMode === freeStart.m));
+      }
+      onClose = function () { if (freeUnsaved()) BA.toast('Linket blev ikke gemt. Åbn prisskiltet igen, skriv det, og tryk Brug linket.', { long: true }); };
+      function keepFree() { var i = $('#sg-freeurl', box); if (i) freeText = i.value; }   // felterne tegnes om: det, der er skrevet, skal blive stående
       function link(id) {
         var x = (webList || []).filter(function (v) { return v.id === id; })[0];
         BA.store.setWebLink(car.id, { id: id, mode: webMode, name: x ? x.name : '' });
-        webPick = false; drawWeb();
+        webPick = false; freeOpen = false; freeText = null; drawWeb();
         BA.toast(webMode === 'redirect' ? 'Koblet. QR-koden sender nu kunden direkte til bilens side på h-auto.dk.' : 'Koblet. Kundesiden viser nu en knap til bilens side på h-auto.dk.', { long: true });
       }
       function loadWeb(fresh) {
@@ -254,18 +296,25 @@
         var t = e.target.closest ? e.target.closest('#sg-web button') : null;
         if (!t) return;
         var mb = t.getAttribute('data-webmode');
-        if (mb) { webMode = mb; var w = curWeb(); if (w && w.mode !== mb) { BA.store.setWebLink(car.id, { id: w.id, mode: mb, name: w.name || webName(w.id) }); } drawWeb(); return; }
-        if (t.id === 'sg-webuse') link(t.getAttribute('data-id'));
+        if (mb) { webMode = mb; var w = curWeb(); if (w && w.mode !== mb) { BA.store.setWebLink(car.id, w.url ? { url: w.url, mode: mb } : { id: w.id, mode: mb, name: w.name || webName(w.id) }); } drawWeb(); return; }
+        var fm = t.getAttribute('data-freemode');
+        if (fm) { freeMode = fm; drawWeb(); return; }
+        if (t.id === 'sg-freeopen') { var cw0 = curWeb(); freeMode = cw0 ? cw0.mode : webMode; freeStart = { u: (cw0 && cw0.url) || '', m: freeMode }; freeOpen = true; freeErr = ''; freeText = null; drawWeb(); var fi = $('#sg-freeurl', box); if (fi) fi.focus(); }
+        else if (t.id === 'sg-freecancel') { freeOpen = false; freeErr = ''; freeText = null; drawWeb(); }
+        else if (t.id === 'sg-freesave') saveFree();
+        else if (t.id === 'sg-webuse') link(t.getAttribute('data-id'));
         else if (t.id === 'sg-weblink') { var s = $('#sg-websel', box); if (s && s.value) link(s.value); }
-        else if (t.id === 'sg-webchange') { webPick = true; if (!webList) loadWeb(true); drawWeb(); }
-        else if (t.id === 'sg-webdel') { BA.store.setWebLink(car.id, null); webPick = false; drawWeb(); BA.toast('Koblingen er fjernet. Kunden ser vores egen side.'); }
+        else if (t.id === 'sg-webchange') { webPick = true; if (!webList || !webList.length) loadWeb(true); drawWeb(); }
+        else if (t.id === 'sg-webdel') { var had = curWeb(); BA.store.setWebLink(car.id, null); webPick = false; freeOpen = false; freeText = null; drawWeb(); BA.toast((had && had.url ? 'Linket' : 'Koblingen') + ' er fjernet. Kunden ser vores egen side.'); }
         else if (t.id === 'sg-webretry') loadWeb(true);
       });
+      box.addEventListener('input', function (e) { if (e.target.id !== 'sg-freeurl' || !freeErr) return; freeErr = ''; e.target.classList.remove('invalid'); e.target.removeAttribute('aria-invalid'); $('#sg-freeerr', box).textContent = ''; });
+      box.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target && e.target.id === 'sg-freeurl') { e.preventDefault(); saveFree(); } });
       loadWeb(false);
 
       $('#sg-share', box).onclick = function () { if (made) showPdf(made.blob, made.name, true); };
       $('#sg-open', box).onclick = function () { if (made) openTab(made.blob, made.name); };
       redraw();
-    }, { noFocus: true });
+    }, { noFocus: true, onClose: function () { if (onClose) onClose(); } });
   };
 })();

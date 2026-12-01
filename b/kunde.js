@@ -39,20 +39,25 @@
     main.appendChild(m); main.appendChild(contact(firm || FALLBACK_FIRM));
   }
 
-  // Kun bilens side på h-auto.dk må åbnes herfra (aldrig en vilkårlig adresse)
+  // Bilens side på h-auto.dk må åbnes herfra …
   var WEB_RE = /^https:\/\/h-auto\.dk\/biler-til-salg\/\?easyvehicleid=AD\d{4,12}$/;
+  // … eller et frit link, som er skrevet i Bilarkiv (serveren har sat free). Samme regel som FREE_RE i js/sign.js: kun https og et rigtigt domænenavn.
+  var FREE_RE = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])(?:[\/?#][A-Za-z0-9._~:\/?#\[\]@!$&'()*+,;=%-]*)?$/;
+  var OWN_HOST = 'hovedvejensautosydfyn.github.io';   // vores egen kundeside må aldrig være målet (kunden ville blive sendt i ring)
+  function webOk(w) { var u = String(w && w.url || ''); return u.length <= 500 && (w.free === true ? FREE_RE.test(u) && host(u) !== OWN_HOST && host(u) !== location.host : WEB_RE.test(u)); }
+  function host(u) { var m = /^https:\/\/(?:www\.)?([^\/?#]+)/.exec(u); return m ? m[1] : ''; }
   var go = function (url) { location.replace(url); };
 
   function show(res) {
     var firm = res.firm && res.firm.phone ? res.firm : FALLBACK_FIRM;
     if (res.sold) { document.title = 'Solgt – ' + (firm.name || ''); message('Denne bil er solgt', 'Ring og hør om vores andre biler – vi har jævnligt nye biler på lager.', firm); return; }
     var car = res.car || {};
-    var web = res.web && WEB_RE.test(String(res.web.url || '')) ? res.web : null;
+    var web = res.web && webOk(res.web) ? res.web : null;
     if (web && web.mode === 'redirect') {
       // Send kunden direkte til bilens side på hjemmesiden (alle billeder og hele beskrivelsen)
       main.innerHTML = '';
       var r = el('div', 'card msg'); r.appendChild(el('h1', '', car.model || 'Bilen'));
-      var p0 = el('p', 'info', 'Viser bilen på h-auto.dk … '); var a0 = el('a', '', 'Tryk her, hvis der ikke sker noget'); a0.href = web.url; p0.appendChild(a0); r.appendChild(p0);
+      var p0 = el('p', 'info', 'Viser bilen på ' + host(web.url) + ' … '); var a0 = el('a', '', 'Tryk her, hvis der ikke sker noget'); a0.href = web.url; p0.appendChild(a0); r.appendChild(p0);
       main.appendChild(r); main.appendChild(contact(firm));
       go(web.url);
       return;
@@ -65,7 +70,7 @@
     c.appendChild(el('h1', '', car.model || 'Bil'));
     if (car.variant) c.appendChild(el('p', 'variant', car.variant));
     if (car.price > 0) { var p = el('p', 'price', fmtInt(car.price)); p.appendChild(el('small', '', 'kr.')); c.appendChild(p); }
-    if (web) { var wb = el('a', 'btn main webbtn', '📸 Se alle billeder og hele beskrivelsen'); wb.href = web.url; c.appendChild(wb); }
+    if (web) { var wb = el('a', 'btn main webbtn', web.free ? 'Se mere på ' + host(web.url) : '📸 Se alle billeder og hele beskrivelsen'); wb.href = web.url; c.appendChild(wb); }
     var facts = el('div', 'facts');
     [['Årgang', car.year], ['Kilometer', car.km > 0 ? fmtInt(car.km) + ' km' : ''], ['Brændstof', car.fuel], ['Farve', car.color], ['HK', car.hk ? car.hk + ' hk' : '']].forEach(function (f) {
       if (!f[1]) return;

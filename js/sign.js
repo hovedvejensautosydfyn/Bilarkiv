@@ -19,7 +19,7 @@ var SIGN_ = (function () {
   // ---------------------------------------------------------------------------
   // Faste værdier
   // ---------------------------------------------------------------------------
-  var URL_BASE = 'https://hovedvejensautosydfyn.github.io/Bilarkiv/b/?k=';   // kundesiden (skift til h-auto.dk her, når domænet virker – gamle skilte virker stadig)
+  var URL_BASE = 'https://hovedvejensautosydfyn.github.io/Bilarkiv/b/?k=';   // kundesiden (skift til h-auto.dk her, når domænet virker – gamle skilte virker stadig). OBS ved skift: (cleanFree og kunde.js afviser hele værten som frit link – ret dem samtidig)
   var CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';                    // ingen i, l, o, 0, 1 (kan ikke forveksles)
   var CODE_LEN = 8;
   var CODE_RE = /^[a-hjkmnp-z2-9]{8}$/;
@@ -563,6 +563,32 @@ var SIGN_ = (function () {
   var WEB_ID_RE = /^AD\d{4,12}$/;
   var WEB_MODES = ['redirect', 'button'];
   var WEB_MODE_NAMES = { redirect: 'Send kunden direkte til h-auto.dk', button: 'Vis vores side med en knap til h-auto.dk' };
+  /**
+   * Et frit link, man selv har skrevet (fx bilens annonce på Bilbasen): { url } eller { error }. Kun almindelige https-adresser; "www.…" får https:// foran, og http:// bliver til https://.
+   * Adressen må ikke kunne forveksles: intet brugernavn/kodeord, ingen port, ingen mellemrum eller usynlige tegn, og et rigtigt domænenavn (ikke en IP-adresse). Vores egen kundeside afvises: den ville sende kunden i ring.
+   * Reglen findes også i b/kunde.js (FREE_RE).
+   */
+  var FREE_RE = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])(?:[\/?#][A-Za-z0-9._~:\/?#\[\]@!$&'()*+,;=%-]*)?$/;
+  var FREE_MAX = 500;
+  function cleanFree(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return { error: 'Skriv linket først.' };
+    if (s.length > FREE_MAX) return { error: 'Linket er for langt (højst ' + FREE_MAX + ' tegn).' };
+    s = s.replace(/^http:\/\//i, 'https://');   // gamle links: stort set alle sider findes med https
+    if (!/^https:\/\//i.test(s)) { if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+\.[a-z]+[\/?#:]/i.test(s)) return { error: 'Linket skal begynde med https://' }; s = 'https://' + s; }
+    if (/[\s\u0000-\u0020\u007F-\u00A0\u00AD\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF]/.test(s)) return { error: 'Der er et mellemrum eller et usynligt tegn i linket. Kopiér det fra browseren, og prøv igen.' };   // og æøå o.l. efter domænet skrives om (%C3%A6)
+    var hp = /^(https:\/\/[^\/?#]*)([\s\S]*)$/i.exec(s);
+    if (!hp) return { error: 'Linket skal begynde med https://' };
+    if (/[^\x21-\x7E]/.test(hp[1])) return { error: 'Domænet i linket har æ, ø, å eller et andet specialtegn. Åbn siden i browseren, og kopiér linket derfra.' };
+    try { s = hp[1].toLowerCase().replace(/:443$/, '') + hp[2].replace(/[^\x21-\x7E]+|[|{}^`]/g, encodeURIComponent); } catch (e) { return { error: 'Linket ser forkert ud. Kopiér det fra browseren, og prøv igen.' }; }
+    if (s.length > FREE_MAX) return { error: 'Linket er for langt (højst ' + FREE_MAX + ' tegn).' };
+    if (!FREE_RE.test(s)) return { error: 'Linket ser forkert ud. Kopiér det fra browseren, og prøv igen.' };
+    if (freeHost(s) === freeHost(URL_BASE)) return { error: 'Det er vores egen kundeside, som QR-koden allerede fører til. Skriv linket til bilens annonce i stedet.' };
+    return { url: s };
+  }
+  function freeHost(url) { var m = /^https:\/\/(?:www\.)?([^\/?#]+)/.exec(String(url || '')); return m ? m[1] : ''; }
+  /** Adressen, en (renset eller gemt) kobling fører til. */
+  function webHref(w) { if (!w) return ''; if (w.url) { var f = cleanFree(w.url); return f.url || ''; } return webUrl(w.id); }
   function webUrl(id) { return WEB_ID_RE.test(String(id || '')) ? WEB_CAR_URL + id : ''; }
   function htmlText(s) {
     return clean(String(s || '').replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(+n); }).replace(/&#x([0-9a-f]+);/gi, function (m, n) { return String.fromCharCode(parseInt(n, 16)); })
@@ -629,6 +655,15 @@ var SIGN_ = (function () {
     if (w == null || w === '') return { web: null };
     if (typeof w !== 'object' || Array.isArray(w)) return { error: 'Koblingen til h-auto.dk kan ikke læses.' };
     var id = String(w.id || ''), mode = String(w.mode || 'redirect');
+    if (!id && w.url) {
+      var fr = cleanFree(w.url);
+      if (fr.error) return { error: fr.error };
+      if (WEB_MODES.indexOf(mode) < 0) return { error: 'Ukendt valg for kundesiden.' };
+      // Er det bilens egen side på h-auto.dk, gemmes den som en almindelig kobling (så kunden ikke sendes derhen, når bilen er taget ned)
+      var own = /^https:\/\/(?:www\.)?h-auto\.dk\/biler-til-salg\/?\?(?:[^#]*&)?easyvehicleid=(AD\d{4,12})(?:[&#]|$)/.exec(fr.url);
+      if (own) return { web: { id: own[1], mode: mode, name: htmlText(w.name).slice(0, 120) } };
+      return { web: { id: '', url: fr.url, mode: mode, name: '' } };
+    }
     if (!WEB_ID_RE.test(id)) return { error: 'Bilens nummer på h-auto.dk ser forkert ud.' };
     if (WEB_MODES.indexOf(mode) < 0) return { error: 'Ukendt valg for kundesiden.' };
     return { web: { id: id, mode: mode, name: htmlText(w.name).slice(0, 120) } };
@@ -655,8 +690,9 @@ var SIGN_ = (function () {
     var all = badges(car, udstyr, o, today), byKey = {};
     all.forEach(function (b) { byKey[b.key] = b.text; });
     var eq = suggestEquipment(udstyr);
-    // Bilens side på h-auto.dk (adressen bygges altid her af et gyldigt nummer – aldrig en fri adresse)
-    var wc = cleanWeb(car.extra && car.extra.web), web = wc.web ? { url: webUrl(wc.web.id), mode: wc.web.mode } : null;
+    // Bilens side på h-auto.dk (adressen bygges her af et gyldigt nummer) – eller et frit link, som er renset af cleanFree
+    var wc = cleanWeb(car.extra && car.extra.web), web = wc.web ? { url: webHref(wc.web), mode: wc.web.mode } : null;
+    if (web && wc.web.url) web.free = true;   // et frit link: vores egen kundeside (b/kunde.js) skal vide, at det ikke er h-auto.dk
     return {
       ok: true, sold: false, firm: f, web: web,
       car: {
@@ -674,7 +710,7 @@ var SIGN_ = (function () {
     newCode: newCode, validCode: validCode, url: url, badges: badges, forBroker: forBroker,suggestEquipment: suggestEquipment, defaultEquipment: defaultEquipment, clean: cleanOpts,
     printable: printable, textWidth: textWidth, fit: fit, priceText: priceText, fmtInt: fmtInt,
     qr: qr, gfMul: gfMul, layout: layout, toSvg: toSvg, toPdf: toPdf, publicView: publicView, publicFirm: publicFirm,
-    WEB_LIST_URL: WEB_LIST_URL, WEB_MODES: WEB_MODES, WEB_MODE_NAMES: WEB_MODE_NAMES, webUrl: webUrl, parseWebList: parseWebList, matchWeb: matchWeb, cleanWeb: cleanWeb
+    WEB_LIST_URL: WEB_LIST_URL, WEB_MODES: WEB_MODES, WEB_MODE_NAMES: WEB_MODE_NAMES, webUrl: webUrl, webHref: webHref, cleanFree: cleanFree, freeHost: freeHost, parseWebList: parseWebList, matchWeb: matchWeb, cleanWeb: cleanWeb
   };
 })();
 if (typeof window !== 'undefined' && window.BA) window.BA.sign = SIGN_;
