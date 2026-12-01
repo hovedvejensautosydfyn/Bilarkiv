@@ -72,10 +72,10 @@
   var redrawTimer = 0;
   function onData() {
     if (!A.hasKey()) return;
-    var r = parseRoute();
     clearTimeout(redrawTimer);
     redrawTimer = setTimeout(function () {
       if (!A.hasKey()) return;
+      var r = parseRoute();   // den side, der vises NU: brugeren kan have skiftet side, mens der blev ventet
       if (r.name === 'bil') { BA.views.bilUpdate(root); markNav('bil'); syncSide(); return; }
       if (r.name === 'bytte') { if (BA.syncTodoBadge) BA.syncTodoBadge(); return; }   // byttebil-aftalen tegnes ikke om (underskrifter og tekst må ikke forsvinde)
       if (r.name === 'ny') { if (BA.syncTodoBadge) BA.syncTodoBadge(); return; }   // formularen tegnes ikke om af baggrundsopdateringer
@@ -88,6 +88,8 @@
   // Listen "Kunne ikke gemmes" under Mere tegnes om, når den ændres.
   BA.on('failed', function () { if (parseRoute().name === 'mere') onData(); });
   BA.on('uploads', function () { if (parseRoute().name === 'mere') onData(); });
+  // Ved start tegnes bilsiden fra den gemte kopi, før serverens version kendes. Knapper, der afhænger af den, skal komme frem, også når svaret er "uændret". (Kun bilsiden: den tegnes afsnit for afsnit og rører ikke halvskrevne felter.)
+  BA.on('version', function () { if (BA.S.loaded && parseRoute().name === 'bil') onData(); });
   BA.on('status', function () { /* gem-status tegnes i ui.js */ });
 
   BA.on('authlost', function (msg) {

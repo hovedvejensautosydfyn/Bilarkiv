@@ -336,7 +336,7 @@
     var old = v < NEEDS_SERVER;
     var changed = old !== S.serverOld || v !== S.serverVersion;
     S.serverVersion = v; S.serverOld = old; S.versionOk = !old;
-    if (changed) BA.emit('status');
+    if (changed) { BA.emit('version'); BA.emit('status'); }
   }
   /** Tjekker (én gang pr. start) at serveren er ny nok, før ændringer sendes. En gammel server kender ikke "ping". */
   function ensureVersion() {
