@@ -486,7 +486,8 @@
   }
   /** Til views-flow.js (knapperne i forløbet). */
   BA.carHelpers = { openSale: function (car) { openSale(car); }, pickFiles: pickFiles, setStatus: setStatus, openAd: function (car) { openAd(car); } };
-  V.bilUpdate = function (root) { if (page && page.root === root) V.bil(root, page.id); };
+  // Kun når bilsiden faktisk vises: "Ny bil" nulstiller ikke page, og en baggrundsopdatering (fx en færdig upload) må ikke tegne bilen oven på formularen.
+  V.bilUpdate = function (root) { if (page && page.root === root && $('#c-head', root)) V.bil(root, page.id); };
   V.bilReset = function () { page = null; };
 
   // ---------------------------------------------------------------------------

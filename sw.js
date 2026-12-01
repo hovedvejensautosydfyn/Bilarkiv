@@ -1,6 +1,6 @@
 // Gemmer appens egne filer, så appen kan åbnes uden internet. Altid nettet først (så opdateringer kommer med det samme), ellers den gemte udgave.
 // Kald til serveren (script.google.com) gemmes aldrig.
-var CACHE = 'bilarkiv-app-v32';
+var CACHE = 'bilarkiv-app-v33';
 // Billedzoom: bibliotek og model (ca. 35 MB) hentes først, når et billede skal zoomes, og har deres egen cache, så de ikke hentes igen ved hver opdatering af appen.
 // Ændres filerne i zoom/, skal tallet her tælles op.
 var ZOOM = 'bilarkiv-zoom-1';

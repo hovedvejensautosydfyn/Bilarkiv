@@ -341,18 +341,23 @@
     var reg = nw.reg.replace(/[\s.\-]/g, '');
     nw.err = ''; nw.note = ''; nw.existing = null;
     if (!reg) { nw.err = 'Skriv nummerpladen.'; V.ny(root); return; }
+    var mine = nw;
     nw.loading = true; V.ny(root);
+    // Svaret kan komme, efter at man er gået til en anden side eller har startet forfra: så må formularen ikke tegnes oven på den side, der vises.
+    var show = function () { if ($('#lookupform', root)) V.ny(root); };
     A.call('lookupPlate', { reg: reg }, { timeout: 40000 }).then(function (res) {
+      if (nw !== mine) return;
       nw.loading = false; nw.reg = res.reg;
-      if (res.existing) { nw.existing = res.existing; nw.show = false; V.ny(root); return; }
+      if (res.existing) { nw.existing = res.existing; nw.show = false; show(); return; }
       var c = res.car;
       Object.assign(nw.f, { model: c.model, variant: c.variant, year: c.year, fuel: c.fuel, color: c.color, vin: c.vin, firstReg: c.firstReg, motKm: c.motKm, motDate: c.motDate, nextInspection: c.nextInspection });
       nw.equip = (res.equipment || []).map(function (e) { return { name: e.name, source: 'dmr', on: true }; });
       nw.equipErr = res.equipmentError || '';
       nw.note = res.statusNote || '';
-      nw.show = true; nw.looked = true; saveDraftSoon(); V.ny(root);
+      nw.show = true; nw.looked = true; saveDraftSoon(); show();
     }, function (er) {
-      nw.loading = false; nw.err = er.code === 'NET' ? 'Ingen forbindelse. Du kan stadig oprette bilen uden opslag.' : er.message; V.ny(root);
+      if (nw !== mine) return;
+      nw.loading = false; nw.err = er.code === 'NET' ? 'Ingen forbindelse. Du kan stadig oprette bilen uden opslag.' : er.message; show();
     });
   }
 
