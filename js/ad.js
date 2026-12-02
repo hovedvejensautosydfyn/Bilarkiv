@@ -90,7 +90,18 @@
   function sortEquip(liste) {
     var l = [], set = {};
     (liste || []).forEach(function (x) { x = omdoeb(x); var k = x.toLowerCase(); if (x && erUdstyr(x) && !KEDELIG.test(x) && !set[k]) { set[k] = 1; l.push(x); } });
-    var score = function (x) { for (var i = 0; i < PRIORITET.length; i++) if (PRIORITET[i].test(x)) return i; return 99; };
+    // Samme ting to gange ("Alufælge" og "16 tommer Alufælge", "Aircondition" og "Automatisk klimaanlæg"): kun den mest beskrivende
+    var bedst = {};
+    l.forEach(function (x) { var g = gruppe(x); if (g && SAMMEN[g] && (!bedst[g] || x.length > bedst[g].length)) bedst[g] = x; });
+    l = l.filter(function (x) { var g = gruppe(x); return !(g && SAMMEN[g]) || bedst[g] === x; });
+    var pf = l.filter(function (x) { return /^parkeringssensor (for|bag)$/i.test(x); });
+    if (pf.length === 2) { l = l.filter(function (x) { return pf.indexOf(x) < 0; }); l.push('Parkeringssensorer for og bag'); }
+    return sortListe(l);
+  }
+  var SAMMEN = { klima: 1, traek: 1, alu: 1, ruder: 1, spejl: 1, laas: 1, nodbremse: 1 };
+  function gruppe(x) { for (var i = 0; i < GRUPPER.length; i++) if (GRUPPER[i][1].test(x)) return GRUPPER[i][0]; return ''; }
+  function score(x) { for (var i = 0; i < PRIORITET.length; i++) if (PRIORITET[i].test(x)) return i; return 99; }
+  function sortListe(l) {
     return l.map(function (x, i) { return { x: x, i: i, s: score(x) }; }).sort(function (a, b) { return a.s - b.s || a.i - b.i; }).map(function (o) { return o.x; });
   }
   function noegle(x) {
@@ -181,7 +192,9 @@
       if (li === titelIdx || li === fuldIdx || !l) return;
       l.replace(/([.!?;])\s+/g, '$1\u0001').split('\u0001').forEach(function (s) {
         s = stripBullet(s.replace(/^[^\wÆØÅæøå]+/, ''));
-        if (s && FEJL.test(s) && !GENERISK.test(s) && s.length < 200) r.fejl.push(cap(s.replace(/[.;]$/, '')));
+        // overskrifter ("Fejl og mangler:") og spørgsmål ("Mangler du en bil …?") er ikke fejl ved bilen
+        if (!s || /[:?]$/.test(s) || /^(kendte )?fejl( og mangler)?$/i.test(s)) return;
+        if (FEJL.test(s) && !GENERISK.test(s) && s.length < 200) r.fejl.push(cap(s.replace(/[.;]$/, '')));
       });
     });
     return r;
@@ -228,7 +241,8 @@
       engros: !!r.engros, formidling: false,
       dokRoegfri: false, dokNysynet: false, dokIngenSkader: false, dokVelholdt: false,
       kort: '', udstyr: sortEquip(udstyrBil.length ? udstyrBil : r.udstyr).join('\n'),
-      fejl: (fejlBil.length ? fejlBil : r.fejl).join('\n'), hvem: '', bekraeftet: '',
+      // fejl fra BÅDE Bilarkiv og AutoDesktop-teksten: en kendt fejl må aldrig forsvinde stille (købeloven)
+      fejl: unik(fejlBil.concat(r.fejl)).join('\n'), hvem: '', bekraeftet: '',
       // til kontrollen (vises ikke i annoncen)
       reg: car.reg || '', pris: car.listPrice || '',
       udstyrEgen: udstyrPoster.filter(function (i) { return i.source === 'egen'; }).map(function (i) { return i.name; }),
@@ -236,6 +250,8 @@
       konflikter: konflikter
     };
     fraGennemgang(f, items, r);
+    // Udstyr, som AutoDesktop-teksten nævner, men som ikke står i bilens udstyrsliste: spørg i stedet for at gætte
+    f.udstyrTekst = udstyrBil.length ? sortEquip(r.udstyr.concat(r.fuld)).filter(function (x) { return score(x) < 99 && !iListe(x, udstyrBil); }) : [];
     if (r.doereTitel && r.doereTekst && r.doereTitel !== r.doereTekst) konflikter.push({ k: 'doere', bil: r.doereTitel + ' (AutoDesktops titel)', tekst: r.doereTekst + ' (AutoDesktops tekst)' });
     if (f.modelaar && f.forstereg && year(f.forstereg) !== f.modelaar) f.aarUenig = true;
     return f;
@@ -252,7 +268,7 @@
   function serviceLinje(f) {
     return f.service === 'fuld' ? 'Fuld servicehistorik' : f.service === 'delvis' ? 'Delvis servicehistorik' : f.service === 'ingen' ? 'Ingen servicehistorik' : '';
   }
-  function udstyrTilAnnonce(f) { return sortEquip(lines(f.udstyr)).filter(function (x) { return !maaBekraeftes(x, f); }).slice(0, MAX_UDSTYR); }
+  function udstyrTilAnnonce(f) { return sortEquip(lines(f.udstyr).concat(lines(f.bekraeftet))).filter(function (x) { return !maaBekraeftes(x, f); }).slice(0, MAX_UDSTYR); }
 
   function titel(f, now) {
     // Står motor eller variant allerede i modelnavnet (fx "VW Polo Comfortline 1.2 TSI"), skrives de ikke igen
@@ -270,13 +286,14 @@
 
   /** "Kort fortalt": dine egne linjer først, så fakta fra felterne og altid én kendt fejl (3-5 linjer). */
   function kortFortalt(f, now) {
-    var egne = lines(f.kort).map(stripBullet), auto = [], fejl = lines(f.fejl).map(stripBullet), mdr = maanederTil(f.synet, now);
+    var egne = unik(lines(f.kort).map(stripBullet)), auto = [], fejl = unik(lines(f.fejl).map(stripBullet)), mdr = maanederTil(f.synet, now);
     if (f.ejere === '1') auto.push('Kun haft 1 ejer');
     var s = serviceLinje(f); if (s && f.service !== 'ingen') auto.push(s);
     var rl = remLinje(f); if (rl && f.rem !== 'ikkeskiftet') auto.push(rl);
     if (mdr !== null && mdr >= 6) auto.push('Synet til ' + f.synet);
     if (f.noegler && Number(f.noegler) >= 2) auto.push(f.noegler + ' nøgler følger med');
-    var top = udstyrTilAnnonce(f).slice(0, 2); if (top.length) auto.push('Med ' + top.map(function (x, i) { return i ? x.toLowerCase() : x.toLowerCase(); }).join(' og '));
+    // kun rigtige salgsargumenter (træk, klima, sædevarme, fartpilot, navigation, sensorer, nøglefri, alu, lys) – ikke isofix og centrallås
+    var top = udstyrTilAnnonce(f).filter(function (x) { return score(x) <= 8; }).slice(0, 2); if (top.length) auto.push('Med ' + top.map(function (x, i) { return i ? x.toLowerCase() : x.toLowerCase(); }).join(' og '));
     var out = egne.concat(auto).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     var harFejl = fejl.length && out.some(function (x) { return fejl.some(function (y) { return norm(x).indexOf(norm(y)) >= 0; }); });
     var max = fejl.length && !harFejl ? MAX_KORT - 1 : MAX_KORT;
@@ -285,6 +302,8 @@
     return out;
   }
 
+  /** Samme linje to gange (fx samme fejl fra Bilarkiv og fra AutoDesktop-teksten) skrives kun én gang. */
+  function unik(l) { var set = {}; return l.filter(function (x) { var k = norm(x); if (!k || set[k]) return false; set[k] = 1; return true; }); }
   function fakta(f) {
     var l = [];
     if (f.forstereg) l.push(['1. indregistrering', f.forstereg]);
@@ -319,7 +338,7 @@
     if (fk.length) dele.push((social ? '📋 ' : '') + 'Fakta\n' + fk.map(function (p) { return B + p[0] + ': ' + p[1]; }).join('\n'));
     var u = udstyrTilAnnonce(f);
     if (u.length) dele.push((social ? '🔧 ' : '') + 'Udstyr\n' + u.map(function (x) { return B + x; }).join('\n'));
-    var fejl = lines(f.fejl).map(stripBullet);
+    var fejl = unik(lines(f.fejl).map(stripBullet));
     if (fejl.length) dele.push((social ? '⚠️ ' : '') + 'Kendte fejl og brugsspor\n' + fejl.map(function (x) { return B + cap(x); }).join('\n'));
     if (String(f.hvem || '').trim() && !f.engros) dele.push('Hvem passer den til\n' + String(f.hvem).trim());
     var bund = f.engros ? BUND_ENGROS : BUND;
@@ -453,6 +472,9 @@
     if (!f.synet) q('synet', 'Hvornår skal bilen synes næste gang?');
     if (!f.service) q('service', 'Hvordan er servicehistorikken? (servicebog, fakturaer)' + (f.servicebog ? ' Ifølge gennemgangen følger servicebogen med – se, om den er fuld.' : ''));
     if (!f.rem) q('rem', 'Har motoren kæde eller tandrem, og er tandremmen skiftet?');
+    (f.udstyrTekst || []).forEach(function (x) {
+      if (!iListe(x, lines(f.udstyr)) && !iListe(x, lines(f.bekraeftet))) q('bekraeft:' + x, 'AutoDesktop-teksten nævner "' + x + '", men det står ikke i bilens udstyrsliste. Har bilen det? Tryk Bekræft, så kommer det med.');
+    });
     if (!f.noegler) q('noegler', 'Hvor mange nøgler følger med?');
     if (!f.daek) q('daek', 'Hvordan er dækkene? (fx sommerdæk 5 mm, vinterdæk på fælge)');
     lines(f.udstyr).forEach(function (x) { if (maaBekraeftes(x, f)) q('bekraeft:' + omdoeb(x), 'Har bilen virkelig "' + omdoeb(x) + '"? Det står kun i AutoDesktop/DMR. Bekræft, så kommer det med i annoncen.'); });
