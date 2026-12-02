@@ -388,55 +388,111 @@
   // ---------------------------------------------------------------------------
   // Annoncetekst
   // ---------------------------------------------------------------------------
-  var AD_FIELDS = [['navn', 'Mærke og model'], ['variant', 'Variant'], ['motor', 'Motor (fx 1,2)'], ['hk', 'HK'], ['km', 'Km'], ['aar', 'Årgang'], ['forstereg', '1. reg. (fx 06/2016)'], ['gear', 'Gear og brændstof'],
-    ['doere', 'Døre'], ['farve', 'Farve'], ['kml', 'Km/l'], ['afgift', 'Ejerafgift'], ['synet', 'Synet til (fx 06/2027)'], ['remkm', 'Tandrem skiftet ved (km)']];
+  // Annoncetekst, version 2 (2/12-26): ren tekst til Bilinfo + Facebook/TikTok-udgave, "Spørg Oliver" og kontrol før kopiering.
+  // Reglerne og kontrollen ligger i ad.js (BA.ad). Kladden gemmes kun i telefonen/pc'en (ba.ad.<bil-id>).
+  var AD_TXT = [['navn', 'Mærke og model'], ['motor', 'Motor (fx 1,0 MPI)'], ['variant', 'Udstyrsvariant'], ['hk', 'Hk'], ['doere', 'Døre'], ['braendstof', 'Brændstof'], ['km', 'Km'],
+    ['forstereg', '1. indregistrering (MM/ÅÅÅÅ)'], ['prodaar', 'Produktionsår (ÅÅÅÅ, fra DMR)'], ['farve', 'Farve'], ['ejere', 'Antal ejere'], ['synet', 'Næste syn (MM/ÅÅÅÅ)'],
+    ['noegler', 'Antal nøgler'], ['remkm', 'Tandrem: ved km/dato'], ['daek', 'Dæk (fx sommerdæk 5 mm)']];
+  var AD_SEL = [
+    ['gear', 'Gear', [['', 'Ikke valgt'], ['Manuel', 'Manuel'], ['Automatisk', 'Automatisk']]],
+    ['rem', 'Kæde/tandrem', [['', 'Ikke valgt'], ['kaede', 'Motor med kæde'], ['remskiftet', 'Tandrem er skiftet'], ['ikkeskiftet', 'Tandrem ikke skiftet'], ['ukendt', 'Ved ikke (nævnes ikke)']]],
+    ['service', 'Service', [['', 'Ikke valgt'], ['fuld', 'Fuld servicehistorik'], ['delvis', 'Delvis servicehistorik'], ['ingen', 'Ingen servicehistorik'], ['ukendt', 'Ved ikke (nævnes ikke)']]]];
+  var AD_CHK = [['engros', 'Engros (status "Kun engros (E)" i AutoDesktop): sælges kun til CVR'], ['dokRoegfri', 'Røgfri (dokumenteret)'], ['dokNysynet', 'Nysynet (dokumenteret)'],
+    ['dokIngenSkader', 'Ingen skader (AutoProff-rapporten viser det)'], ['dokVelholdt', 'Velholdt (dokumenteret)']];
+  var AD_AREA = [['kort', 'Kort fortalt: dine egne linjer (bilens reelle forskel først, én pr. linje)'], ['udstyr', 'Udstyr (én pr. linje; de 10 vigtigste kommer med)'],
+    ['fejl', 'Kendte fejl og brugsspor (fra AutoProff og din gennemgang, én pr. linje)'], ['hvem', 'Hvem passer den til (kun hvis data viser det, ellers tomt)'], ['bekraeftet', 'Bekræftet udstyr (skrives af knappen "Bekræft")']];
+  // Det, du selv har skrevet, bliver stående, når teksten fra AutoDesktop læses igen
+  var AD_EGNE = ['prodaar', 'ejere', 'noegler', 'remkm', 'daek', 'gear', 'rem', 'service', 'kort', 'hvem', 'bekraeftet', 'dokRoegfri', 'dokNysynet', 'dokIngenSkader', 'dokVelholdt', 'farve', 'hk', 'doere', 'motor'];
   function openAd(car) {
     var key = 'ba.ad.' + car.id, saved = null;
     try { saved = JSON.parse(U.safeStore.get(key) || 'null'); } catch (e) { saved = null; }
-    var closer2 = null;
+    var closer2 = null, mode = (saved && saved.mode) || 'bilinfo';
     var raw = saved && typeof saved.raw === 'string' ? saved.raw : '';
-    var f = saved && saved.f ? saved.f : BA.ad.prefill(car, itemsOf(car), raw);
+    var f = saved && saved.f && saved.f.v === BA.ad.V ? saved.f : BA.ad.prefill(car, itemsOf(car), raw);
     var isFm = BA.todo.isBroker(car.channel);
     f.formidling = isFm;
-    var html = (isFm ? '<div class="banner warn">Formidling: linjen om formidlingssalg skal blive stående, og prisen skal være hele den pris, køber skal betale. Skriv ikke garanti eller “som beset”. Husk det samme i AutoDesktop, Bilinfo og på h-auto.dk.</div>' : '') + '<div class="field"><label for="ad-raw">1. Indsæt teksten fra AutoDesktop (valgfrit)</label><textarea id="ad-raw" rows="4" placeholder="Kopiér beskrivelsen fra AutoDesktop og indsæt den her …">' + esc(raw) + '</textarea>' +
+    f.maxTegn = U.safeStore.get('ba.ad.max') || '';
+    function field(k, label) { return '<div class="field"><label for="ad-' + k + '">' + esc(label) + '</label><input id="ad-' + k + '" data-ad="' + k + '" value="' + esc(f[k] || '') + '" autocomplete="off"></div>'; }
+    var html = (isFm ? '<div class="banner warn">Formidling: linjen om formidlingssalg skal blive stående, og prisen skal være hele den pris, køber skal betale. Skriv ikke garanti eller “som beset”. Husk det samme i AutoDesktop, Bilinfo og på h-auto.dk.</div>' : '') +
+      '<div id="ad-ask"></div>' +
+      '<div class="field"><label for="ad-raw">1. Indsæt teksten fra AutoDesktop (valgfrit)</label><textarea id="ad-raw" rows="3" placeholder="Kopiér beskrivelsen fra AutoDesktop og indsæt den her …">' + esc(raw) + '</textarea>' +
       '<button type="button" class="btn small" id="ad-read" style="margin-top:6px">Læs teksten</button></div>' +
-      '<div class="field"><label for="ad-out">2. Færdig annoncetekst</label><textarea id="ad-out" rows="12" spellcheck="false"></textarea></div>' +
-      '<div class="actions" style="margin-top:0"><button type="button" class="btn" id="ad-newintro">🔄 Ny indledning</button><button type="button" class="btn primary" id="ad-copy">Kopiér annoncetekst</button></div>' +
-      '<p class="muted small" style="margin:6px 0 10px">Samme tekst bruges i AutoDesktop og Bilinfo. Du kan rette direkte i den, men så bliver rettelsen overskrevet, hvis du ændrer felterne herunder.</p>' +
-      '<details><summary class="muted small" style="cursor:pointer">3. Ret felterne</summary><div class="grid2" style="margin-top:8px">' +
-      AD_FIELDS.map(function (a) { return '<div class="field"><label for="ad-' + a[0] + '">' + esc(a[1]) + '</label><input id="ad-' + a[0] + '" data-ad="' + a[0] + '" value="' + esc(f[a[0]] || '') + '" autocomplete="off"></div>'; }).join('') +
-      '<div class="field"><label for="ad-rem">Kæde/tandrem</label><select id="ad-rem" data-ad="rem">' + BA.options([{ value: '', label: 'Ikke nævnt' }, { value: 'kaede', label: 'Kæde (ingen tandrem)' }, { value: 'remskiftet', label: 'Tandrem er skiftet' }], f.rem || '') + '</select></div></div>' +
-      '<label class="check"><input type="checkbox" data-ad="top"' + (f.top ? ' checked' : '') + '> Topudstyret (overskrift)</label>' +
-      '<label class="check"><input type="checkbox" data-ad="visafgift"' + (f.visafgift ? ' checked' : '') + '> Vis ejerafgift som salgspunkt</label>' +
-      '<label class="check"><input type="checkbox" data-ad="visncap"' + (f.visncap ? ' checked' : '') + '> Vis Euro NCAP-stjerner (' + esc(f.ncap || 'ukendt') + ')</label>' +
-      ['krog|Overskriftens krog (fx SYNET TIL 2027)', 'overskrift|Hele overskriften (tom = laves automatisk)', 'intro|Indledning', 'perfekt|Perfekt som …', 'bund|Bund (adresse m.m.)'].map(function (s) { var p = s.split('|'); return '<div class="field"><label for="ad-' + p[0] + '">' + esc(p[1]) + '</label><input id="ad-' + p[0] + '" data-ad="' + p[0] + '" value="' + esc(f[p[0]] || '') + '" autocomplete="off"></div>'; }).join('') +
-      ['vigtigt|Vigtigt (advarsler, én pr. linje)', 'ekstra|Ekstra salgspunkter (én pr. linje)', 'udstyr|Udstyr (én pr. linje)', 'fejl|Fejl og mangler (én pr. linje)'].map(function (s) { var p = s.split('|'); return '<div class="field"><label for="ad-' + p[0] + '">' + esc(p[1]) + '</label><textarea id="ad-' + p[0] + '" data-ad="' + p[0] + '" rows="4">' + esc(f[p[0]] || '') + '</textarea></div>'; }).join('') +
+      '<div class="field"><label for="ad-out">2. Færdig annoncetekst</label>' +
+      '<div class="btnrow" role="group" aria-label="Hvilken udgave" style="margin-bottom:6px"><button type="button" class="btn small" data-mode="bilinfo">Bilinfo (Bilbasen, DBA, Biltorvet)</button><button type="button" class="btn small" data-mode="social">Facebook/TikTok</button></div>' +
+      '<textarea id="ad-out" rows="14" spellcheck="false"></textarea><div class="muted small" id="ad-count" style="margin-top:4px"></div></div>' +
+      '<div id="ad-check" aria-live="polite"></div>' +
+      '<div class="actions" style="margin-top:0"><button type="button" class="btn primary" id="ad-copy">Kopiér annoncetekst</button></div>' +
+      '<p class="muted small" style="margin:6px 0 10px">Du kan rette direkte i teksten, og kontrollen kører med det samme. Men teksten laves forfra, hvis du ændrer felterne herunder.</p>' +
+      '<details open><summary class="muted small" style="cursor:pointer">3. Bilens oplysninger (kun det, der står her, kommer i annoncen)</summary><div class="grid2" style="margin-top:8px">' +
+      AD_TXT.map(function (a) { return field(a[0], a[1]); }).join('') +
+      AD_SEL.map(function (s) { return '<div class="field"><label for="ad-' + s[0] + '">' + esc(s[1]) + '</label><select id="ad-' + s[0] + '" data-ad="' + s[0] + '">' + BA.options(s[2].map(function (o) { return { value: o[0], label: o[1] }; }), f[s[0]] || '') + '</select></div>'; }).join('') +
+      '</div>' + AD_CHK.map(function (c) { return '<label class="check"><input type="checkbox" id="ad-' + c[0] + '" data-ad="' + c[0] + '"' + (f[c[0]] ? ' checked' : '') + '> ' + esc(c[1]) + '</label>'; }).join('') +
+      AD_AREA.map(function (a) { return '<div class="field"><label for="ad-' + a[0] + '">' + esc(a[1]) + '</label><textarea id="ad-' + a[0] + '" data-ad="' + a[0] + '" rows="' + (a[0] === 'udstyr' ? 6 : 3) + '">' + esc(f[a[0]] || '') + '</textarea></div>'; }).join('') +
+      '<div class="field"><label for="ad-max">Største antal tegn i annoncen (tom = ingen grænse; gælder alle biler)</label><input id="ad-max" inputmode="numeric" value="' + esc(f.maxTegn) + '" autocomplete="off"></div>' +
       '</details><div class="actions"><button type="button" class="btn" data-close>Luk</button></div>';
     BA.modal('Annoncetekst – ' + (car.model || 'bil'), html, function (box, close, api) {
       api.el.querySelector('.modal').classList.add('wide-s');
       var out = $('#ad-out', box), tm = 0;
-      function save() { U.safeStore.set(key, JSON.stringify({ raw: $('#ad-raw', box).value, f: f, t: Date.now() })); }
-      function build() { out.value = BA.ad.build(f); }
-      function readFields() {
-        U.$$('[data-ad]', box).forEach(function (el) { var k = el.getAttribute('data-ad'); f[k] = el.type === 'checkbox' ? el.checked : el.value; });
+      function save() { U.safeStore.set(key, JSON.stringify({ raw: $('#ad-raw', box).value, f: f, mode: mode, t: Date.now() })); }
+      function showAsk() {
+        var a = BA.ad.ask(f);
+        $('#ad-ask', box).innerHTML = a.length ? '<div class="banner warn"><b>Spørg Oliver (' + a.length + ')</b>: det mangler eller er uenigt, så annoncen gætter ikke.<ul style="margin:6px 0 0;padding-left:18px">' +
+          a.map(function (q) {
+            var bek = q.k.indexOf('bekraeft:') === 0;
+            return '<li>' + esc(q.msg) + ' <button type="button" class="btn small" ' + (bek ? 'data-bek="' + esc(q.k.slice(9)) + '">Bekræft' : 'data-goto="' + esc(q.k) + '">Udfyld') + '</button></li>';
+          }).join('') + '</ul></div>' : '<div class="banner ok">Alle oplysninger er udfyldt.</div>';
       }
-      function writeFields() {
-        U.$$('[data-ad]', box).forEach(function (el) { var k = el.getAttribute('data-ad'); if (el.type === 'checkbox') el.checked = !!f[k]; else el.value = f[k] == null ? '' : f[k]; });
+      function showCheck() {
+        var res = BA.ad.check(out.value, f, mode), fejl = res.filter(function (r) { return r.lvl === 'fejl'; }), adv = res.filter(function (r) { return r.lvl !== 'fejl'; });
+        $('#ad-count', box).textContent = out.value.length + ' tegn' + (f.maxTegn ? ' (grænse ' + f.maxTegn + ')' : '');
+        $('#ad-check', box).innerHTML = (fejl.length ? '<div class="banner bad"><b>' + fejl.length + ' fejl</b> – ret dem, før du kopierer:<ul style="margin:6px 0 0;padding-left:18px">' + fejl.map(function (r) { return '<li>' + esc(r.msg) + '</li>'; }).join('') + '</ul></div>' : '<div class="banner ok">Kontrol: ingen fejl i teksten.</div>') +
+          (adv.length ? '<div class="banner warn"><b>Tjek</b>:<ul style="margin:6px 0 0;padding-left:18px">' + adv.map(function (r) { return '<li>' + esc(r.msg) + '</li>'; }).join('') + '</ul></div>' : '');
+        return fejl;
       }
+      function build() {
+        out.value = BA.ad.build(f, mode);
+        U.$$('[data-mode]', box).forEach(function (b) { var on = b.getAttribute('data-mode') === mode; b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+        showAsk(); showCheck();
+      }
+      function readFields() { U.$$('[data-ad]', box).forEach(function (el) { var k = el.getAttribute('data-ad'); f[k] = el.type === 'checkbox' ? el.checked : el.value; }); }
+      function writeFields() { U.$$('[data-ad]', box).forEach(function (el) { var k = el.getAttribute('data-ad'); if (el.type === 'checkbox') el.checked = !!f[k]; else el.value = f[k] == null ? '' : f[k]; }); }
       box.addEventListener('input', function (e) {
-        if (!e.target.matches || !e.target.matches('[data-ad]')) { if (e.target.id === 'ad-raw') { clearTimeout(tm); tm = setTimeout(save, 500); } return; }
+        var t = e.target;
+        if (t.id === 'ad-out') { showCheck(); return; }
+        if (t.id === 'ad-max') { f.maxTegn = t.value.replace(/\D/g, ''); U.safeStore.set('ba.ad.max', f.maxTegn); showCheck(); return; }
+        if (!t.matches || !t.matches('[data-ad]')) { if (t.id === 'ad-raw') { clearTimeout(tm); tm = setTimeout(save, 500); } return; }
         readFields(); build(); clearTimeout(tm); tm = setTimeout(save, 500);
       });
       box.addEventListener('change', function (e) { if (e.target.matches && e.target.matches('[data-ad]')) { readFields(); build(); save(); } });
+      box.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('[data-mode],[data-goto],[data-bek]');
+        if (!b) return;
+        if (b.hasAttribute('data-mode')) { mode = b.getAttribute('data-mode'); build(); save(); return; }
+        if (b.hasAttribute('data-goto')) {
+          var k = b.getAttribute('data-goto'), el = $('#ad-' + k, box);
+          if (el) { var d = el.closest('details'); if (d) d.open = true; el.scrollIntoView({ block: 'center' }); try { el.focus(); } catch (x) { /* ingen */ } }
+          return;
+        }
+        var navn = b.getAttribute('data-bek');
+        f.bekraeftet = (f.bekraeftet ? f.bekraeftet + '\n' : '') + navn; writeFields(); build(); save();
+        BA.toast('"' + navn + '" er bekræftet og kommer med i annoncen.');
+      });
       $('#ad-read', box).onclick = function () {
-        var rawNow = $('#ad-raw', box).value;
+        var rawNow = $('#ad-raw', box).value, old = f;
         f = BA.ad.prefill(car, itemsOf(car), rawNow);
-        f.formidling = isFm;
+        AD_EGNE.forEach(function (k) { if (old[k] && !(typeof old[k] === 'string' && !old[k].trim())) f[k] = old[k]; });
+        f.formidling = isFm; f.maxTegn = old.maxTegn;
         writeFields(); build(); save();
-        BA.toast(rawNow.trim() ? 'Teksten er læst. Tjek felterne under “Ret felterne”.' : 'Annoncen er lavet ud fra bilens oplysninger.', { long: true });
+        BA.toast(rawNow.trim() ? 'Teksten er læst. Det, du selv har skrevet, er bevaret. Tjek "Spørg Oliver".' : 'Annoncen er lavet ud fra bilens oplysninger.', { long: true });
       };
-      $('#ad-newintro', box).onclick = function () { var n = BA.ad.newIntro(f, 1); f.intro = n.intro; f.introIdx = n.idx; writeFields(); build(); save(); };
-      $('#ad-copy', box).onclick = function () { U.copy(out.value).then(function (ok) { BA.toast(ok ? 'Annoncen er kopieret. Indsæt den i AutoDesktop og Bilinfo.' : 'Kunne ikke kopiere. Mærk teksten og kopiér selv.', { long: true }); }); };
+      $('#ad-copy', box).onclick = function () {
+        var fejl = showCheck();
+        var go = fejl.length ? BA.confirm('Teksten har fejl', 'Der er ' + fejl.length + ' fejl i teksten (se den røde liste). En forkert oplysning i annoncen kan være en mangel efter købeloven. Vil du kopiere den alligevel?', 'Kopiér alligevel', true) : Promise.resolve(true);
+        go.then(function (yes) {
+          if (!yes) return;
+          U.copy(out.value).then(function (ok) { BA.toast(ok ? (mode === 'social' ? 'Kopieret. Indsæt den på Facebook eller TikTok.' : 'Kopieret. Indsæt den i AutoDesktop (beskrivelsen).') : 'Kunne ikke kopiere. Mærk teksten og kopiér selv.', { long: true }); });
+        });
+      };
       $('[data-close]', box).onclick = function () { save(); close(); };
       closer2 = function () { save(); clearTimeout(tm); };
       build();
