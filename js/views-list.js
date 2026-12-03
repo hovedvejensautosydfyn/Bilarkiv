@@ -261,6 +261,7 @@
       n.f[k] = ['km', 'buyPrice', 'listPrice'].indexOf(k) >= 0 && typeof v === 'number' ? U.num(v) : v;
     });
     n.equip = (a.equipment || []).map(function (e) { return { id: e.id, name: e.name, source: e.source || 'egen', on: true }; });
+    n.dmr = a.dmr || null;
     n.err = g ? 'Serveren afviste bilen: ' + g.msg + ' Ret det, og tryk Opret bil igen.' : '';
     nw = n;
     BA.go('#/ny');
@@ -351,6 +352,7 @@
       if (res.existing) { nw.existing = res.existing; nw.show = false; show(); return; }
       var c = res.car;
       Object.assign(nw.f, { model: c.model, variant: c.variant, year: c.year, fuel: c.fuel, color: c.color, vin: c.vin, firstReg: c.firstReg, motKm: c.motKm, motDate: c.motDate, nextInspection: c.nextInspection });
+      nw.dmr = c.dmr && typeof c.dmr === 'object' ? c.dmr : null;   // resten af opslaget (hk, døre, motor …) gemmes på bilen
       nw.equip = (res.equipment || []).map(function (e) { return { name: e.name, source: 'dmr', on: true }; });
       nw.equipErr = res.equipmentError || '';
       nw.note = res.statusNote || '';
@@ -382,8 +384,9 @@
       km: km, channel: f.channel, boughtDate: f.boughtDate, buyPrice: BA.todo.isBroker(f.channel) ? null : buy, listPrice: list, motKm: f.motKm, motDate: f.motDate || '', nextInspection: f.nextInspection || '' };
     var equipment = nw.equip.filter(function (e) { return e.on; }).map(function (e) { return { id: e.id, name: e.name, source: e.source }; });
     var id = nw.id;
-    if (nw.fromFailed) BA.store.resubmitCar(nw.fromFailed, { id: id, fields: fields, equipment: equipment });
-    else BA.store.createCar({ id: id, fields: fields, equipment: equipment });
+    var dmr = nw.looked && nw.dmr ? nw.dmr : null;
+    if (nw.fromFailed) BA.store.resubmitCar(nw.fromFailed, { id: id, fields: fields, equipment: equipment, dmr: dmr });
+    else BA.store.createCar({ id: id, fields: fields, equipment: equipment, dmr: dmr });
     nw = null; U.safeStore.del(DRAFT_KEY); clearTimeout(draftTimer);
     BA.go('#/bil/' + id);
     BA.toast('Bilen er oprettet.');

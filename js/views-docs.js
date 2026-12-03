@@ -390,7 +390,7 @@
   // ---------------------------------------------------------------------------
   // Annoncetekst, version 2 (2/12-26): ren tekst til Bilinfo + Facebook/TikTok-udgave, "Spørg Oliver" og kontrol før kopiering.
   // Reglerne og kontrollen ligger i ad.js (BA.ad). Kladden gemmes kun i telefonen/pc'en (ba.ad.<bil-id>).
-  var AD_TXT = [['navn', 'Mærke og model'], ['motor', 'Motor (fx 1,0 MPI)'], ['variant', 'Udstyrsvariant'], ['hk', 'Hk'], ['doere', 'Døre'], ['braendstof', 'Brændstof'], ['km', 'Km'],
+  var AD_TXT = [['navn', 'Mærke og model'], ['motor', 'Motor (fx 1,0 MPI)'], ['variant', 'Udstyrsvariant'], ['hk', 'Hk'], ['doere', 'Døre'], ['karrosseri', 'Karrosseri (fx stationcar)'], ['saeder', 'Sæder (kun hvis 6 eller flere)'], ['braendstof', 'Brændstof'], ['km', 'Km'],
     ['forstereg', '1. indregistrering (MM/ÅÅÅÅ)'], ['prodaar', 'Produktionsår (ÅÅÅÅ, fra DMR)'], ['farve', 'Farve'], ['ejere', 'Antal ejere'], ['synet', 'Næste syn (MM/ÅÅÅÅ)'],
     ['noegler', 'Antal nøgler'], ['remkm', 'Tandrem: ved km/dato'], ['daek', 'Dæk (fx sommerdæk 5 mm)']];
   var AD_SEL = [
@@ -402,7 +402,7 @@
   var AD_AREA = [['kort', 'Kort fortalt: dine egne linjer (bilens reelle forskel først, én pr. linje)'], ['udstyr', 'Udstyr (én pr. linje; de 10 vigtigste kommer med)'],
     ['fejl', 'Kendte fejl og brugsspor (fra AutoProff og din gennemgang, én pr. linje)'], ['hvem', 'Hvem passer den til (kun hvis data viser det, ellers tomt)'], ['bekraeftet', 'Bekræftet udstyr (skrives af knappen "Bekræft")']];
   // Det, du selv har skrevet, bliver stående, når teksten fra AutoDesktop læses igen
-  var AD_EGNE = ['prodaar', 'ejere', 'noegler', 'remkm', 'daek', 'gear', 'rem', 'service', 'kort', 'hvem', 'bekraeftet', 'dokRoegfri', 'dokNysynet', 'dokIngenSkader', 'dokVelholdt', 'farve', 'hk', 'doere', 'motor'];
+  var AD_EGNE = ['prodaar', 'ejere', 'noegler', 'remkm', 'daek', 'gear', 'rem', 'service', 'kort', 'hvem', 'bekraeftet', 'dokRoegfri', 'dokNysynet', 'dokIngenSkader', 'dokVelholdt', 'farve', 'hk', 'doere', 'motor', 'karrosseri', 'saeder'];
   function openAd(car) {
     var key = 'ba.ad.' + car.id, saved = null;
     try { saved = JSON.parse(U.safeStore.get(key) || 'null'); } catch (e) { saved = null; }

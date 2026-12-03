@@ -702,6 +702,8 @@
   function buildCreate(input) {
     var f = input.fields;
     var car = Object.assign(clone(CAR_BLANK), f, { id: input.id });
+    var dmr = input.dmr && typeof input.dmr === 'object' && !Array.isArray(input.dmr) ? input.dmr : null;
+    if (dmr) car.extra = Object.assign({}, car.extra && typeof car.extra === 'object' ? car.extra : {}, { dmr: dmr });   // så annoncen kan bruge det, før serveren har svaret
     var ch = findChannel(S.settings, f.channel);
     car.channel = ch ? ch.name : '';
     car.status = 'Købt';
@@ -716,7 +718,7 @@
       var cid = givenCostIds[i] && /^[a-z0-9]{8,24}$/.test(givenCostIds[i]) ? givenCostIds[i] : U.uid(); costIds.push(cid);
       items.push(Object.assign(BA.itemDefaults('udgift'), { id: cid, carId: input.id, type: 'udgift', date: car.boughtDate, desc: c.desc, cat: c.cat, amount: c.amount, auto: 'kanal', rev: 1, createdAt: now(), createdBy: person(), updatedAt: now(), updatedBy: person() }));
     });
-    return { car: car, op: { fn: 'createCar', arg: { id: input.id, fields: f, equipment: equipment, costIds: costIds, applyChannelCosts: input.applyChannelCosts !== false }, fx: { k: 'car+', car: car, items: items }, t: Date.now() } };
+    return { car: car, op: { fn: 'createCar', arg: Object.assign({ id: input.id, fields: f, equipment: equipment, costIds: costIds, applyChannelCosts: input.applyChannelCosts !== false }, dmr ? { dmr: dmr } : {}), fx: { k: 'car+', car: car, items: items }, t: Date.now() } };
   }
 
   BA.store.createCar = function (input) {

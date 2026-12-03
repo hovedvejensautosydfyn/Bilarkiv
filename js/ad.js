@@ -208,6 +208,12 @@
     var m = String(s || '').match(/(\d+|én|en|et|to|tre|fire)\s*(?:stk\.?\s*)?(?:nøgler|nøgle|bilnøgler)/i);
     return m ? (TAL_ORD[m[1].toLowerCase()] || m[1]) : '';
   }
+  /** Data fra nummerpladeopslaget, gemt på bilen (extra.dmr). */
+  function dmrAf(car) { var x = car && car.extra && car.extra.dmr; return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; }
+  /** kW -> hk (1 hk = 0,7355 kW). */
+  function hkFraKw(kw) { var n = Number(kw); return n > 5 && n < 1500 ? String(Math.round(n / 0.73549875)) : ''; }
+  /** ccm -> liter med komma (998 -> "1,0", 1498 -> "1,5"). */
+  function literFraCcm(ccm) { var n = Number(ccm); return n > 300 && n < 10000 ? (Math.round(n / 100) / 10).toFixed(1).replace('.', ',') : ''; }
   function fraGennemgang(f, items, r) {
     var tj = {};
     items.forEach(function (i) { if (i.type === 'tjek' && i.list === 'gennemgang' && !i.deleted) tj[i.key] = i; });
@@ -230,10 +236,17 @@
       return fraBil || fraTekst || '';
     }
     var km = vaelg('km', car.km != null && car.km !== '' ? fmtKm(car.km) : '', r.km || '', function (a, b) { return digits(a) === digits(b); });
+    // Fra nummerpladeopslaget (gemt på bilen som extra.dmr): motorkraft, døre, motorstørrelse, karrosseri, sæder
+    var d = dmrAf(car), dHk = hkFraKw(d.engine_power), dLiter = literFraCcm(d.engine_volume);
+    var dDoere = /^[1-9]$/.test(String(d.doors)) ? String(d.doors) : '';
+    // hk: AutoDesktops tal vinder, hvis det kun afviger med 1 (omregningen fra kW runder forskelligt)
+    var hk = r.hk && dHk && Math.abs(Number(r.hk) - Number(dHk)) <= 1 ? r.hk : vaelg('hk', dHk, r.hk || '');
+    var doere = vaelg('doere', dDoere, r.doere || '');
     var f = {
       v: V,
-      navn: car.model || r.navn || '', motor: r.motor || '', variant: car.variant && !/\d[,.]\d/.test(car.variant) ? car.variant : (r.variant || car.variant || ''),
-      hk: r.hk || '', doere: r.doere || '', gear: r.gear || '',
+      navn: car.model || r.navn || '', motor: r.motor || dLiter, variant: car.variant && !/\d[,.]\d/.test(car.variant) ? car.variant : (r.variant || car.variant || ''),
+      hk: hk, doere: doere, gear: r.gear || '',
+      karrosseri: typeof d.chassis_type === 'string' ? d.chassis_type.toLowerCase().slice(0, 30) : '', saeder: Number(d.seats) >= 6 && Number(d.seats) <= 9 ? String(d.seats) : '',
       braendstof: vaelg('braendstof', car.fuel ? String(car.fuel).toLowerCase() : '', r.braendstof || '', function (a, b) { return a.indexOf(b) >= 0 || b.indexOf(a) >= 0; }),
       km: km, forstereg: mmyyyy(car.firstReg), prodaar: '', modelaar: car.year ? String(car.year) : '',
       farve: car.color && car.color !== '-' ? car.color : '', ejere: '', synet: mmyyyy(car.nextInspection) || r.synet || '', noegler: '',
@@ -314,6 +327,8 @@
     if (f.gear) l.push(['Gear', gearOrd(f.gear)]);
     if (f.braendstof) l.push(['Brændstof', String(f.braendstof).toLowerCase()]);
     if (f.doere) l.push(['Døre', f.doere]);
+    if (f.karrosseri) l.push(['Karrosseri', String(f.karrosseri).toLowerCase()]);
+    if (f.saeder) l.push(['Sæder', f.saeder]);
     if (f.farve && f.farve !== '-') l.push(['Farve', String(f.farve).toLowerCase()]);
     if (f.ejere) l.push(['Ejere', f.ejere]);
     if (f.synet) l.push(['Næste syn', f.synet]);
@@ -456,8 +471,9 @@
     var a = [];
     function q(k, msg) { a.push({ k: k, msg: msg }); }
     (f.konflikter || []).forEach(function (c) {
-      var navn = { km: 'Km', braendstof: 'Brændstof', doere: 'Døre' }[c.k] || c.k;
-      q(c.k, navn + ': Bilarkiv siger ' + c.bil + ', AutoDesktop-teksten siger ' + c.tekst + '. Hvad er rigtigt? Ret feltet.');
+      var navn = { km: 'Km', braendstof: 'Brændstof', doere: 'Døre', hk: 'Hk' }[c.k] || c.k;
+      if (/\(AutoDesktops titel\)/.test(c.bil)) q(c.k, navn + ': AutoDesktops titel siger ' + c.bil.replace(/ \(.*\)$/, '') + ', men teksten siger ' + c.tekst.replace(/ \(.*\)$/, '') + '. Hvad er rigtigt? Ret feltet.');
+      else q(c.k, navn + ': ' + (c.k === 'hk' || c.k === 'doere' ? 'Nummerpladeopslaget' : 'Bilarkiv') + ' siger ' + c.bil + ', AutoDesktop-teksten siger ' + c.tekst + '. Hvad er rigtigt? Ret feltet.');
     });
     if (!f.navn) q('navn', 'Mærke og model mangler.');
     if (!digits(f.km)) q('km', 'Km mangler.');

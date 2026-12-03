@@ -248,9 +248,11 @@
     var mine = (items || []).filter(function (i) { return i.carId === car.id; });
     var equip = mine.filter(function (i) { return i.type === 'udstyr'; }).map(function (i) { return i.name; });
     var defects = mine.filter(function (i) { return i.type === 'fejl' && !i.fixed; }).map(function (i) { return i.text + (i.note ? ' (' + i.note + ')' : ''); });
+    var dm = car.extra && car.extra.dmr && typeof car.extra.dmr === 'object' ? car.extra.dmr : {};   // fra nummerpladeopslaget
     var list = [
       ['Mærke og model', car.model], ['Variant', car.variant], ['Årgang', car.year], ['Km', car.km != null ? U.fmtN(car.km) : ''],
-      ['Brændstof', car.fuel], ['Farve', car.color], ['1. registrering', car.firstReg ? U.fmtDate(car.firstReg) : ''], ['Stelnummer', car.vin],
+      ['Brændstof', car.fuel], ['Hk', dm.engine_power > 5 && dm.engine_power < 1500 ? String(Math.round(dm.engine_power / 0.73549875)) : ''], ['Motor (ccm)', dm.engine_volume > 300 && dm.engine_volume < 10000 ? String(dm.engine_volume) : ''],
+      ['Døre', /^[1-9]$/.test(String(dm.doors)) ? String(dm.doors) : ''], ['Karrosseri', typeof dm.chassis_type === 'string' ? dm.chassis_type : ''], ['Farve', car.color], ['1. registrering', car.firstReg ? U.fmtDate(car.firstReg) : ''], ['Stelnummer', car.vin],
       ['Reg.nr.', car.reg], ['Pris', car.listPrice != null ? U.fmtN(car.listPrice) : ''],
       ['Udstyr', equip.join(', ')], ['Fejl og mangler', defects.join('; ')], ['Noter', car.notes]
     ];
