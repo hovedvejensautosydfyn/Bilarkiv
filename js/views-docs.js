@@ -88,8 +88,27 @@
   // Fuldmagt via Nextsign: køberen får et link, udfylder CPR, adresse og forsikring og skriver under med MitID.
   // Bilens oplysninger sendes med (låst i formularen). Kræver internet: serveren kalder Nextsign med det samme.
   // ---------------------------------------------------------------------------
+  // Et tryk, hvor vi ikke ved, om Nextsign nåede at sende (ingen forbindelse, timeout, 409), huskes 15 min pr. bil.
+  // Trykkes der igen med samme navn og modtager, bruges samme id, så Nextsign aldrig sender to gange – også selv om vinduet har været lukket.
+  var NS_PENDING = 'ba-ns-pending', NS_PENDING_MS = 15 * 60 * 1000;
+  function nsPending(carId, val) {
+    var all = {};
+    try { all = JSON.parse(sessionStorage.getItem(NS_PENDING) || '{}') || {}; } catch (e) { all = {}; }
+    if (val === undefined) { var p = all[carId]; return p && Date.now() - p.at < NS_PENDING_MS ? p : null; }
+    if (val) all[carId] = val; else delete all[carId];
+    try { sessionStorage.setItem(NS_PENDING, JSON.stringify(all)); } catch (e) { /* privat tilstand: kun i hukommelsen */ }
+    return null;
+  }
+  function nsPhone(raw) {
+    var p = String(raw || '').replace(/[\s\-().]/g, '');
+    if (/^00\d/.test(p)) p = '+' + p.slice(2);
+    if (/^\d{8}$/.test(p)) p = '+45' + p;
+    else if (/^45\d{8}$/.test(p)) p = '+' + p;
+    return /^\+\d{8,15}$/.test(p) ? p : '';
+  }
+
   function openNextsign(car) {
-    var opId = U.uid(), busy = false;
+    var busy = false;
     var phone = String(car.buyerPhone || '');
     var html = '<p class="muted small" style="margin:0 0 10px">Køberen får et link og udfylder selv CPR, adresse og forsikring og skriver under med MitID. ' +
       'Bilens oplysninger (' + esc([car.model, car.reg].filter(Boolean).join(', ') || 'bilen') + ') står udfyldt og kan ikke ændres. Det koster 1 kredit i Nextsign, når køberen skriver under.</p>' +
@@ -100,30 +119,39 @@
       '<div class="errtxt" id="ns-err"></div>' +
       '<div class="actions"><button type="button" class="btn" data-close>Luk</button><button type="button" class="btn primary" id="ns-go">Send til køber</button></div>';
     BA.modal('Fuldmagt til underskrift', html, function (box, close) {
-      var ch = $('#ns-ch', box), err = $('#ns-err', box), go = $('#ns-go', box);
+      var ch = $('#ns-ch', box), err = $('#ns-err', box), go = $('#ns-go', box), shut = $('[data-close]', box);
+      var fields = [$('#ns-name', box), ch, $('#ns-mail', box), $('#ns-tel', box)];
       function showCh() { var sms = ch.value === 'sms'; $('#ns-mail-f', box).hidden = sms; $('#ns-tel-f', box).hidden = !sms; }
+      function lock(on) { busy = on; go.disabled = on; shut.disabled = on; fields.forEach(function (f) { f.disabled = on; }); }
       ch.onchange = showCh;
-      // Rettes noget efter et forsøg, er det en ny afsendelse (nyt id). Uden rettelser bruges samme id, så et genforsøg aldrig sender to gange.
-      box.addEventListener('input', function () { if (!busy) opId = U.uid(); });
-      $('[data-close]', box).onclick = function () { close(); };
+      shut.onclick = function () { if (!busy) close(); };
       go.onclick = function () {
         if (busy) return;
         var name = $('#ns-name', box).value.trim(), sms = ch.value === 'sms';
-        var mail = $('#ns-mail', box).value.trim(), tel = $('#ns-tel', box).value.trim();
+        var mail = $('#ns-mail', box).value.trim().toLowerCase(), tel = nsPhone($('#ns-tel', box).value);
         if (!name) { err.textContent = 'Skriv købers navn.'; return; }
-        if (sms ? !/^\+?[\d\s-]{8,20}$/.test(tel) : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { err.textContent = sms ? 'Skriv et gyldigt mobilnummer.' : 'Skriv en gyldig mail.'; return; }
+        if (sms ? !tel : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { err.textContent = sms ? 'Skriv et gyldigt mobilnummer (8 cifre, evt. med +45).' : 'Skriv en gyldig mail.'; return; }
         if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
-        busy = true; go.disabled = true; err.textContent = ''; go.textContent = 'Sender …';
+        // Samme modtager som et uafklaret tryk lige før → samme id (Nextsign sender så ikke igen). Ellers et nyt tryk.
+        var sig = [name, sms ? 'sms' : 'email', sms ? tel : mail].join('|');
+        var pend = nsPending(car.id);
+        var opId = pend && pend.sig === sig ? pend.opId : U.uid();
+        lock(true); err.textContent = ''; go.textContent = 'Sender …';
         BA.api.call('sendFuldmagt', { carId: car.id, opId: opId, name: name, channel: sms ? 'sms' : 'email', email: sms ? '' : mail, phone: sms ? tel : '' }, { timeout: 45000 }).then(function (res) {
-          busy = false;
+          nsPending(car.id, null);
+          lock(false);
           close();
-          BA.toast(res && res.again ? 'Fuldmagten var allerede sendt til ' + name + '.' : 'Fuldmagten er sendt til ' + name + ' ✓ Du kan følge den i Nextsign.', { long: true });
+          BA.toast('Fuldmagten er sendt til ' + name + ' ✓ Du kan følge den i Nextsign.', { long: true });
         }, function (e) {
-          busy = false; go.disabled = false; go.textContent = 'Prøv igen';
+          var code = e && e.code;
+          // USER/INPUT: Nextsign eller serveren afviste, intet er oprettet → næste tryk er et nyt. Alt andet er uvist → husk id'et.
+          if (code === 'USER' || code === 'INPUT') nsPending(car.id, null);
+          else nsPending(car.id, { opId: opId, sig: sig, at: Date.now() });
+          lock(false); go.textContent = 'Prøv igen';
           err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
         });
       };
-    });
+    }, { sticky: true });
   }
 
   // ---------------------------------------------------------------------------
