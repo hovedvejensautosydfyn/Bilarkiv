@@ -301,6 +301,10 @@ var DOCS_ = (function () {
       var list = String(v[key] || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
       if (!list.length) return '<p class="note">Ingen kendte fejl eller afvigelser oplyst.</p>';
       if (list.length === 1 && /^ingen\b/i.test(list[0])) return '<p class="note"><b>Kendte fejl:</b> ' + esc(list[0]) + '</p>';
+      // Digital underskrift (Nextsign): ingen kryds eller streger – købers ene MitID-underskrift dækker, og teksten siger det udtrykkeligt (Oliver 15/12-26)
+      if (v.digital) return '<table style="border:1px solid #888888"><tr><td style="padding:4px 8px;font-size:8.2pt;line-height:1.35"><b>Særskilt accept af kendte fejl.</b> Køber er før købet gjort specifikt opmærksom på, at bilen på disse punkter afviger fra, hvad man ellers kunne forvente:<br>' +
+        list.map(function (x) { return '• <b>' + esc(x) + '</b>'; }).join('<br>') +
+        '<br><b>Med sin digitale underskrift af denne slutseddel accepterer køber udtrykkeligt og særskilt hver af de anførte afvigelser.</b></td></tr></table>';
       var rows = list.map(function (x) { return '[&nbsp;&nbsp;] <b>' + esc(x) + '</b>'; }).join('<br>');
       // Fejlene til venstre, købers egen underskrift til højre: holder slutsedlen på én side
       return '<table style="border:1px solid #888888"><tr><td style="width:66%;padding:4px 8px;font-size:8.2pt;line-height:1.35"><b>Særskilt accept af kendte fejl.</b> Jeg er før købet gjort specifikt opmærksom på, at bilen på disse punkter afviger fra, hvad man ellers kunne forvente, og jeg accepterer udtrykkeligt og særskilt hver afvigelse (sæt kryds):<br>' + rows + '</td>' +
@@ -491,7 +495,9 @@ var DOCS_ = (function () {
         '<li>Kilometertallet er aflæst ved overdragelsen og oplyst efter bilens instrumentering.</li>' +
         '<li>Eventuel garanti og reklamationsret følger købelovens regler samt de vilkår, der fremgår af denne slutseddel.</li>' +
         '<li>Køretøjet sælges brugt. Almindelig slitage svarende til køretøjets alder og kilometerstand udgør ikke en mangel efter købeloven.</li>') + '</ol>');
-    hh += '<table class="sigs"><tr><td>' + LN('') + '<div class="s"><b>Sælger</b> · ' + esc(FIRM.name) + (e('sellerName') ? ' v/ ' + e('sellerName') : '') + '<br>' + esc(cityOnly) + ', ' + (date('date') || '_______________') + '</div></td><td class="gp"></td><td>' + LN('') + '<div class="s"><b>Køber</b><br>Dato: _______________</div></td></tr></table>' + foot;
+    if (v.digital && !eng) hh += '<div class="info"><b>Underskrives digitalt via Nextsign.</b> Køber (' + (e('buyerName') || 'køber') + ') skriver under med MitID, derefter sælger, ' + esc(FIRM.name) + (e('sellerName') ? ' v/ ' + e('sellerName') : '') + '. ' +
+      'Navne, underskriftsmetode og tidspunkter står på underskriftssiden, som Nextsign lægger til dokumentet. ' + esc(cityOnly) + ', ' + (date('date') || '') + '.</div>' + foot;
+    else hh += '<table class="sigs"><tr><td>' + LN('') + '<div class="s"><b>Sælger</b> · ' + esc(FIRM.name) + (e('sellerName') ? ' v/ ' + e('sellerName') : '') + '<br>' + esc(cityOnly) + ', ' + (date('date') || '_______________') + '</div></td><td class="gp"></td><td>' + LN('') + '<div class="s"><b>Køber</b><br>Dato: _______________</div></td></tr></table>' + foot;
     return doc(hh);
   }
 

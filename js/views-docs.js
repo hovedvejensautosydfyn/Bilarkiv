@@ -154,6 +154,43 @@
     }, { sticky: true });
   }
 
+  // Slutseddel til digital underskrift (til købere, der er kørt hjem): køber skriver under med MitID, derefter Oliver (tegnet).
+  // Samme sikring som fuldmagten: låst vindue, og et uafklaret tryk huskes, så et genforsøg aldrig sender to gange.
+  function openNsSlut(car, vals, onDone) {
+    var busy = false;
+    var buyer = String(vals.buyerName || '').trim(), mail = String(vals.buyerEmail || '').trim().toLowerCase();
+    var sig = ['slut', buyer, mail, String(vals.price || ''), String(vals.faults || '').length].join('|');
+    var html = '<p style="margin:0 0 10px">Slutsedlen sendes til <b>' + esc(buyer) + '</b> (' + esc(mail) + ').</p>' +
+      '<ol class="small" style="margin:0 0 10px;padding-left:18px"><li>Køberen får et link og skriver under med MitID.</li><li>Bagefter får du en mail og skriver under med fingeren (tegnet).</li><li>Begge får den underskrevne slutseddel som PDF på mail.</li></ol>' +
+      '<p class="muted small" style="margin:0 0 10px">Koster 1 kredit, når køberen skriver under, og 0,5, når du gør (intet, hvis køberen ikke skriver under). Linket gælder i 14 dage, og køberen bliver mindet om det. Har bilen kendte fejl, står der på sedlen, at køberen med sin underskrift accepterer dem særskilt.</p>' +
+      '<div class="errtxt" id="nss-err"></div>' +
+      '<div class="actions"><button type="button" class="btn" data-close>Fortryd</button><button type="button" class="btn primary" id="nss-go">Send til ' + esc(buyer.split(' ')[0] || 'køber') + '</button></div>';
+    BA.modal('Slutseddel til digital underskrift', html, function (box, close) {
+      var err = $('#nss-err', box), go = $('#nss-go', box), shut = $('[data-close]', box);
+      function lock(on) { busy = on; go.disabled = on; shut.disabled = on; }
+      shut.onclick = function () { if (!busy) close(); };
+      go.onclick = function () {
+        if (busy) return;
+        if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
+        var pkey = 'slut:' + car.id, pend = nsPending(pkey);
+        var opId = pend && pend.sig === sig ? pend.opId : U.uid();
+        lock(true); err.textContent = ''; go.textContent = 'Sender …';
+        BA.api.call('sendSlutseddel', { carId: car.id, opId: opId, vals: vals }, { timeout: 60000 }).then(function () {
+          nsPending(pkey, null);
+          lock(false); close();
+          if (onDone) onDone();
+          BA.toast('Slutsedlen er sendt til ' + buyer + ' ✓ Du får selv en mail, når det er din tur til at skrive under.', { long: true });
+        }, function (e) {
+          var code = e && e.code;
+          if (code === 'USER' || code === 'INPUT') nsPending(pkey, null);
+          else nsPending(pkey, { opId: opId, sig: sig, at: Date.now() });
+          lock(false); go.textContent = 'Prøv igen';
+          err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
+        });
+      };
+    }, { sticky: true });
+  }
+
   // ---------------------------------------------------------------------------
   // Udskrift: åbner dokumentet i et nyt vindue og udskriver dér (på iPhone udskriver en iframe ofte hele appsiden)
   // ---------------------------------------------------------------------------
@@ -327,7 +364,9 @@
     var html = '<div class="docdlg"><div class="docform">' + form + '<p class="muted small" style="margin:0">' + esc(hint) + '</p>' +
       (prev ? '<div class="field" style="margin-top:12px"><label for="dv-mode">Der findes allerede en ' + esc(spec.label.toLowerCase()) + ' (' + esc(prev.fil.name) + ')</label><select id="dv-mode"><option value="new">Gem som ny version (behold den gamle)</option><option value="replace">Erstat den gamle</option></select></div>' : '') +
       '<div class="errtxt" id="dv-err"></div></div><div class="docprev"><div class="docframe-wrap"><iframe class="docframe" title="Udkast" tabindex="-1" sandbox="allow-same-origin allow-modals"></iframe></div></div></div>' +
-      '<div class="actions"><button type="button" class="btn" data-close>Luk</button><button type="button" class="btn" data-print>Udskriv</button><button type="button" class="btn primary" data-save>Gem som PDF på bilen</button></div>';
+      '<div class="actions"><button type="button" class="btn" data-close>Luk</button><button type="button" class="btn" data-print>Udskriv</button>' +
+      (kind === 'slut' ? '<button type="button" class="btn" data-ns>📨 Send til digital underskrift</button>' : '') +
+      '<button type="button" class="btn primary" data-save>Gem som PDF på bilen</button></div>';
     BA.modal(spec.label + ' – ' + (car.model || 'bil'), html, function (box, close, api) {
       api.el.querySelector('.modal').classList.add('wide');
       var fr = $('.docframe', box), tm = 0, saveTm = 0, finished = false;
@@ -368,6 +407,19 @@
       }
       $('[data-print]', box).onclick = function () { if (iosApp()) { savePdf(true); return; } readAll(); if (brokerStop()) return; BA.docsPrint(D().html(kind, vals)); };
       $('[data-save]', box).onclick = function () { savePdf(false); };
+      var nsBtn = $('[data-ns]', box);
+      if (nsBtn) nsBtn.onclick = function () {
+        readAll();
+        var c = D().clean(kind, vals), err = $('#dv-err', box);
+        if (c.error) { err.textContent = c.error; return; }
+        var miss = !String(c.vals.buyerName || '').trim() ? 'Skriv købers navn – slutsedlen sendes til køberen.'
+          : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(c.vals.buyerEmail || '').trim()) ? 'Skriv købers mail – linket til underskrift sendes dertil.'
+          : D().pnum(c.vals.price) == null ? 'Skriv købsprisen.' : '';
+        err.textContent = miss;
+        if (miss) return;
+        saveDraft();
+        openNsSlut(car, c.vals, function () { finished = true; clearTimeout(tm); clearTimeout(saveTm); close(); });
+      };
       // Lukkes dialogen på nogen måde (også Escape/tryk ved siden af): kladden gemmes, og ventende timere stoppes, så de ikke skriver en gammel kladde bagefter
       closer = function () { saveDraft(); finished = true; clearTimeout(tm); clearTimeout(saveTm); window.removeEventListener('resize', onResize); };
       draw();
