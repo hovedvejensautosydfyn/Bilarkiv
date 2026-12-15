@@ -31,7 +31,8 @@
     var kinds = broker ? [['faftale', 'Formidlingsaftale'], ['fslut', 'Slutseddel (formidling)'], ['fafregn', 'Afregning til ejer'], ['fuld', 'Fuldmagt'], ['kore', 'Køreseddel']]
       : [['slut', 'Slutseddel'], ['engros', 'Engros-slutseddel'], ['fuld', 'Fuldmagt'], ['kore', 'Køreseddel']];
     var h = '<div class="hd"><h2>Dokumenter og lister</h2></div>';
-    h += '<div class="btnrow">' + kinds.map(function (k) { return '<button type="button" class="btn small' + (sold && (k[0] === 'slut' || k[0] === 'fslut') ? ' primary' : '') + '" data-act="doc-new" data-kind="' + k[0] + '">' + esc(k[1]) + '</button>'; }).join('') + '</div>';
+    h += '<div class="btnrow">' + kinds.map(function (k) { return '<button type="button" class="btn small' + (sold && (k[0] === 'slut' || k[0] === 'fslut') ? ' primary' : '') + '" data-act="doc-new" data-kind="' + k[0] + '">' + esc(k[1]) + '</button>'; }).join('') +
+      '<button type="button" class="btn small" data-act="ns-fuld">📨 Send fuldmagt (Nextsign)</button></div>';
     var pend = BA.store.pendingDocs ? BA.store.pendingDocs(car.id) : [];
     pend.forEach(function (p) {
       var label = (D().SPECS[p.kind] || {}).label || 'Dokument';
@@ -63,6 +64,7 @@
   BA.docsCarAct = function (act, car, el) {
     switch (act) {
       case 'doc-new': openDoc(car, el.getAttribute('data-kind')); return true;
+      case 'ns-fuld': openNextsign(car); return true;
       case 'chk-open': openChecklist(car, el.getAttribute('data-list')); return true;
       case 'ad-open': openAd(car); return true;
       case 'sign-open': if (BA.signOpen) BA.signOpen(car); return true;
@@ -81,6 +83,48 @@
     }
     return false;
   };
+
+  // ---------------------------------------------------------------------------
+  // Fuldmagt via Nextsign: køberen får et link, udfylder CPR, adresse og forsikring og skriver under med MitID.
+  // Bilens oplysninger sendes med (låst i formularen). Kræver internet: serveren kalder Nextsign med det samme.
+  // ---------------------------------------------------------------------------
+  function openNextsign(car) {
+    var opId = U.uid(), busy = false;
+    var phone = String(car.buyerPhone || '');
+    var html = '<p class="muted small" style="margin:0 0 10px">Køberen får et link og udfylder selv CPR, adresse og forsikring og skriver under med MitID. ' +
+      'Bilens oplysninger (' + esc([car.model, car.reg].filter(Boolean).join(', ') || 'bilen') + ') står udfyldt og kan ikke ændres. Det koster 1 kredit i Nextsign, når køberen skriver under.</p>' +
+      '<div class="field"><label for="ns-name">Købers navn</label><input id="ns-name" maxlength="200" autocomplete="off" value="' + esc(car.buyer || '') + '"></div>' +
+      '<div class="field"><label for="ns-ch">Send linket med</label><select id="ns-ch"><option value="email">Mail</option><option value="sms"' + (phone ? ' selected' : '') + '>Sms</option></select></div>' +
+      '<div class="field" id="ns-mail-f"' + (phone ? ' hidden' : '') + '><label for="ns-mail">Købers mail</label><input id="ns-mail" inputmode="email" autocapitalize="off" maxlength="200" autocomplete="off"></div>' +
+      '<div class="field" id="ns-tel-f"' + (phone ? '' : ' hidden') + '><label for="ns-tel">Købers mobilnummer</label><input id="ns-tel" inputmode="tel" maxlength="20" autocomplete="off" value="' + esc(phone) + '"></div>' +
+      '<div class="errtxt" id="ns-err"></div>' +
+      '<div class="actions"><button type="button" class="btn" data-close>Luk</button><button type="button" class="btn primary" id="ns-go">Send til køber</button></div>';
+    BA.modal('Fuldmagt til underskrift', html, function (box, close) {
+      var ch = $('#ns-ch', box), err = $('#ns-err', box), go = $('#ns-go', box);
+      function showCh() { var sms = ch.value === 'sms'; $('#ns-mail-f', box).hidden = sms; $('#ns-tel-f', box).hidden = !sms; }
+      ch.onchange = showCh;
+      // Rettes noget efter et forsøg, er det en ny afsendelse (nyt id). Uden rettelser bruges samme id, så et genforsøg aldrig sender to gange.
+      box.addEventListener('input', function () { if (!busy) opId = U.uid(); });
+      $('[data-close]', box).onclick = function () { close(); };
+      go.onclick = function () {
+        if (busy) return;
+        var name = $('#ns-name', box).value.trim(), sms = ch.value === 'sms';
+        var mail = $('#ns-mail', box).value.trim(), tel = $('#ns-tel', box).value.trim();
+        if (!name) { err.textContent = 'Skriv købers navn.'; return; }
+        if (sms ? !/^\+?[\d\s-]{8,20}$/.test(tel) : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { err.textContent = sms ? 'Skriv et gyldigt mobilnummer.' : 'Skriv en gyldig mail.'; return; }
+        if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
+        busy = true; go.disabled = true; err.textContent = ''; go.textContent = 'Sender …';
+        BA.api.call('sendFuldmagt', { carId: car.id, opId: opId, name: name, channel: sms ? 'sms' : 'email', email: sms ? '' : mail, phone: sms ? tel : '' }, { timeout: 45000 }).then(function (res) {
+          busy = false;
+          close();
+          BA.toast(res && res.again ? 'Fuldmagten var allerede sendt til ' + name + '.' : 'Fuldmagten er sendt til ' + name + ' ✓ Du kan følge den i Nextsign.', { long: true });
+        }, function (e) {
+          busy = false; go.disabled = false; go.textContent = 'Prøv igen';
+          err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
+        });
+      };
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Udskrift: åbner dokumentet i et nyt vindue og udskriver dér (på iPhone udskriver en iframe ofte hele appsiden)

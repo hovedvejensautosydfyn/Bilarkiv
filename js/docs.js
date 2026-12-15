@@ -49,7 +49,7 @@ var DOCS_ = (function () {
       ['Forhandler', [['sellerName', 'Dit navn']]]] },
     fuld: { label: 'Fuldmagt', type: 'Fuldmagt', groups: [
       ['Køretøj', [['reg', 'Reg.nr.'], ['vin', 'Stelnummer'], ['model', 'Mærke/model', 'text', 2], ['variant', 'Variant', 'text', 2], ['firstReg', '1. reg.']]],
-      ['Forsikring (kan også skrives i hånden)', [['insurer', 'Forsikringsselskab'], ['policy', 'Police-/aftalenr.']]],
+      ['Forsikring (kan også skrives i hånden)', [['insurer', 'Forsikringsselskab'], ['policy', 'Police-/aftalenr. (frivilligt)']]],
       ['Underskrift', [['date', 'Dato', 'date']]]] },
     bytte: { label: 'Købsaftale – byttebil', type: 'Byttebil-slutseddel', groups: [
       ['Sælger (kunden)', [['custName', 'Navn'], ['custAddress', 'Adresse'], ['custCity', 'Postnr./by'], ['custPhone', 'Tlf.'], ['custEmail', 'E-mail']]],
@@ -354,7 +354,7 @@ var DOCS_ = (function () {
         sec('Køretøjet', two(fl([row('Mærke/model', e('model')), row('Reg.nr.', e('reg')), row('Stelnr.', e('vin'))]), fl([row('Variant', e('variant')), row('1. reg.', e('firstReg'))]))) +
         sec('Fuldmagten', '<p class="decl" style="margin:0 0 6px 0;font-size:9.4pt">Undertegnede giver hermed ' + esc(FIRM.name) + ' (CVR ' + esc(FIRM.cvr) + ') fuldmagt til på mine vegne at registrere ovennævnte køretøj i Motorregistret, herunder at:</p>' +
           '<ol class="terms"><li>registrere køretøjet i mit navn som ejer og bruger, eller med den bruger, der er anført nedenfor</li><li>bestille, modtage og montere nummerplader til køretøjet</li><li>tilknytte den forsikring, der er anført nedenfor</li><li>betale de gebyrer og afgifter, der hører til registreringen, efter aftale med mig</li><li>underskrive og indsende de dokumenter, der er nødvendige for registreringen</li></ol>') +
-        sec('Forsikring og bruger', two(fl([row('Selskab', e('insurer')), row('Police-nr.', e('policy'))]), fl([row('Bruger', ''), row('Brugers CPR', '')])) + '<p class="note">Udfyld kun bruger, hvis en anden end ejeren skal stå som bruger af køretøjet.</p>') +
+        sec('Forsikring og bruger', two(fl([row('Selskab', e('insurer')), row('Police-nr.', e('policy'))]), fl([row('Bruger', ''), row('Brugers CPR', '')])) + '<p class="note">Police-nr. er frivilligt og ikke nødvendigt. Udfyld kun bruger, hvis en anden end ejeren skal stå som bruger af køretøjet.</p>') +
         '<p class="note" style="margin-top:14px">Fuldmagten gælder kun registreringen af det køretøj, der er nævnt ovenfor, og bortfalder, når registreringen er gennemført. Fuldmagtsgiver bekræfter, at oplysningerne er korrekte. CPR-nummeret bruges kun til registreringen.</p>' +
         '<table class="sigs"><tr><td>' + LN('') + '<div class="s"><b>Fuldmagtsgiver</b> (køber)<br>' + esc(cityOnly) + ', ' + (date('date') || blank(14)) + '</div></td><td class="gp"></td><td>' + LN('') + '<div class="s"><b>Bruger</b> (kun hvis en anden end ejer)<br>Dato: ' + blank(14) + '</div></td></tr></table>' + foot);
     }
