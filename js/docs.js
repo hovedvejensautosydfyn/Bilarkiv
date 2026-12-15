@@ -18,6 +18,7 @@ var DOCS_ = (function () {
   var FIRM = { name: 'Hovedvejens Auto Sydfyn', cvr: '35913971', street: 'Hovedvejen 41', city: '5771 Stenstrup', phone: '60 99 25 85', email: 'info@h-auto.dk', hours: 'Hverdage 8–18, weekend efter aftale' };
   var KORE_PHONE = '60 99 25 85', PLATE = 'KR 23';
   var VAT_OPT = { brugt: 'Brugtmoms', alm: 'Alm. moms', fri: 'Momsfri' };
+  var SLUT_PAY = 'Bankoverførsel – beløbet skal være disponibelt på sælgers konto inden udlevering af køretøjet';
   var MAX_SIG = 120000;       // tegn i en underskrift (data-adresse) – små PNG'er er ca. 5-30 kB
   var MAX_SHORT = 200, MAX_AREA = 1500;
 
@@ -173,7 +174,7 @@ var DOCS_ = (function () {
         km: km == null ? '' : nfmt(km), fuel: car.fuel || '', price: '', payment: 'Bankoverførsel', tradeAgainst: '', agreements: '', date: today, sellerName: seller };
     }
     // Almindelig slutseddel: fejlene står i deres eget felt, fordi køber skal acceptere dem særskilt (købelovens § 75 c, stk. 3)
-    return Object.assign(common, { payment: 'Bankoverførsel', tradeReg: '', tradeModel: '', tradeValue: '', accessories: '', agreements: '', faults: defects });
+    return Object.assign(common, { payment: SLUT_PAY, tradeReg: '', tradeModel: '', tradeValue: '', accessories: '', agreements: '', faults: defects });
   }
 
   // ---------------------------------------------------------------------------
@@ -272,7 +273,7 @@ var DOCS_ = (function () {
     '.decl p{margin:0 0 10px 0;font-size:9.6pt;line-height:1.5}.info{border:1px solid #d4d4d4;padding:9px 14px;margin-top:6px;font-size:8.8pt}.info ul{margin:4px 0 6px 0;padding-left:16px}.info li{margin-bottom:2px}' +
     '.ln{width:100%}';
 
-  var TIGHT_CSS = '.title{margin:5px 0 4px}h1,h1.sm{font-size:19pt}.sec{margin-top:7px}.fl td{height:14px;padding:1px 2px}ol.terms{font-size:8pt}ol.terms li{margin:0}.sigs{margin-top:10px}.foot{margin-top:8px}.note{margin-top:3px}.info{padding:5px 10px;margin-top:5px}';
+  var TIGHT_CSS = '.title{margin:3px 0 2px}h1,h1.sm{font-size:19pt}.sec{margin-top:5px}.fl td{height:14px;padding:1px 2px}ol.terms{font-size:8pt;line-height:1.25}ol.terms li{margin:0}.sigs{margin-top:10px}.foot{margin-top:8px}.note{margin-top:3px}.info{padding:5px 10px;margin-top:5px}';
   // Faste mål direkte på billedet (inline, så Googles PDF også ser dem): en underskrift er 600x180 px og sprænger ellers siden.
   function sigImg(src) { return sigOk(src) ? '<img alt="" src="' + src + '" width="140" height="42" style="height:42px;width:auto;max-width:100%">' : ''; }
 
@@ -293,11 +294,12 @@ var DOCS_ = (function () {
     var top = function (right) { return '<table class="top"><tr><td><span class="nm">' + esc(FIRM.name) + '</span></td><td class="co">' + right + '</td></tr></table>'; };
     var foot = '<div class="foot">' + esc(FIRM.name) + ' · ' + esc(FIRM.street) + ', ' + esc(FIRM.city) + ' · CVR ' + esc(FIRM.cvr) + ' · ' + esc(FIRM.email) + '</div>';
     // Særskilt accept af kendte fejl (købelovens § 75 c, stk. 3): hver fejl nævnes konkret, og køber skriver under for sig.
-    // Uden skrevne fejl: tomme linjer til at skrive i hånden (underskriften bruges kun, hvis der er skrevet noget).
+    // Uden fejl (tomt felt eller "Ingen ..."): kun en linje med teksten, ingen særskilt underskrift (Oliver 15/12-26).
     var acceptBlock = function (key) {
       var list = String(v[key] || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+      if (!list.length) return '<p class="note">Ingen kendte fejl eller afvigelser oplyst.</p>';
       if (list.length === 1 && /^ingen\b/i.test(list[0])) return '<p class="note"><b>Kendte fejl:</b> ' + esc(list[0]) + '</p>';
-      var rows = (list.length ? list : ['', '']).map(function (x) { return '[&nbsp;&nbsp;] <b>' + (x ? esc(x) : '______________________________') + '</b>'; }).join('<br>');
+      var rows = list.map(function (x) { return '[&nbsp;&nbsp;] <b>' + esc(x) + '</b>'; }).join('<br>');
       // Fejlene til venstre, købers egen underskrift til højre: holder slutsedlen på én side
       return '<table style="border:1px solid #888888"><tr><td style="width:66%;padding:4px 8px;font-size:8.2pt;line-height:1.35"><b>Særskilt accept af kendte fejl.</b> Jeg er før købet gjort specifikt opmærksom på, at bilen på disse punkter afviger fra, hvad man ellers kunne forvente, og jeg accepterer udtrykkeligt og særskilt hver afvigelse (sæt kryds):<br>' + rows + '</td>' +
         '<td style="width:3%"></td><td style="vertical-align:bottom;padding:4px 8px 4px 0">' + LN('') + '<div style="font-size:8pt;color:#666666;text-align:center"><b>Købers særskilte underskrift</b></div></td></tr></table>';
@@ -466,18 +468,27 @@ var DOCS_ = (function () {
     hh += sec('Køretøjet', two(fl([row('Mærke/model', e('model')), row('Reg.nr.', e('reg')), row('Stelnr.', e('vin'))]),
       fl([row('Variant', e('variant')), row('1. reg.', e('firstReg')), row('Km', e('km') ? e('km') + (/^[\d.]+$/.test(e('km')) ? ' km' : '') : ''), row('Brændstof', e('fuel'))])));
     var vat = Object.keys(VAT_OPT).map(function (a) { return '<span class="opt">' + (v.vat === a ? '[X] ' : '[&nbsp;&nbsp;] ') + esc(VAT_OPT[a]) + '</span>'; }).join('');
-    var priceRows = [row(eng ? 'Pris' : 'Købspris', money('price')), row('Moms', vat), row('Betaling', e('payment'))];
+    // Almindelig slutseddel: "Bankoverførsel" (også på gamle sager) skrives fuldt ud, og betalingen står i hele bredden
+    var pay = !eng && /^\s*bankoverførsel\s*$/i.test(v.payment || '') ? esc(SLUT_PAY) : e('payment');
+    var priceRows = [row(eng ? 'Pris' : 'Købspris', money('price')), row('Moms', vat)];
+    if (eng) priceRows.push(row('Betaling', pay));
     var priceRows2 = [row('Levering', date('delivery'))];
     if (v.vat === 'alm' && price != null) { priceRows2.push(row('Heraf moms', nfmt(price * 0.2) + ' kr. (25 %)')); priceRows2.push(row('Ekskl. moms', nfmt(price * 0.8) + ' kr.')); }
-    hh += sec(eng ? 'Pris og betaling' : 'Købesum og betaling', two(fl(priceRows), fl(priceRows2)) +
+    hh += sec(eng ? 'Pris og betaling' : 'Købesum og betaling', two(fl(priceRows), fl(priceRows2)) + (eng ? '' : fl([row('Betaling', pay)], 'w')) +
       (eng && v.vat === 'brugt' ? '<p class="note">Brugtmoms – fortjenstmargenordningen for brugte varer. Momsen fremgår ikke og kan ikke fradrages af køber.</p>' : ''));
-    if (!eng) hh += sec('Byttebil', two(fl([row('Reg.nr.', e('tradeReg')), row('Model', e('tradeModel'))]), fl([row('Værdi', money('tradeValue')), row('Til betaling', trade != null && price != null ? nfmt(price - trade) + ' kr.' : '')])));
+    // Byttebil-afsnittet kun, når der indgår en byttebil (paragrafferne nummereres selv)
+    var hasTrade = !!(String(v.tradeReg || '').trim() || String(v.tradeModel || '').trim() || trade);
+    if (!eng && hasTrade) hh += sec('Byttebil',two(fl([row('Reg.nr.', e('tradeReg')), row('Model', e('tradeModel'))]), fl([row('Værdi', money('tradeValue')), row('Til betaling', trade != null && price != null ? nfmt(price - trade) + ' kr.' : '')])));
     var multiRow = function (l, k) { return e(k) ? fl([row(l, multi(k))]) : fl([row(l, '&nbsp;'), row('', '&nbsp;')]); };
     hh += sec(eng ? 'Aftaler' : 'Tilbehør og aftaler', (eng ? '' : fl([row('Tilbehør', multi('accessories') || '&nbsp;')])) + multiRow(eng ? 'Kendte fejl' : 'Aftaler', 'agreements'));
     if (!eng) hh += sec('Kendte fejl og afvigelser', acceptBlock('faults'));
     hh += sec('Vilkår', '<ol class="terms">' + (eng
       ? '<li>Køber er erhvervsdrivende og køber køretøjet som led i sin erhvervsvirksomhed.</li><li>Køretøjet sælges som beset og uden garanti. Da handlen sker mellem erhvervsdrivende, er reklamationsretten fraskrevet, medmindre andet fremgår af denne slutseddel.</li><li>Ejendomsretten overgår ved fuld betaling. Køretøjet udleveres, når hele købesummen er modtaget.</li><li>Køber sørger selv for afhentning, transport og omregistrering, medmindre andet er aftalt.</li><li>Kilometertallet er aflæst ved overdragelsen og oplyst efter bilens instrumentering.</li>'
-      : '<li>Køber bekræfter at have besigtiget og prøvekørt køretøjet.</li><li>Ejendomsretten overgår ved fuld betaling.</li><li>Kilometertallet er aflæst ved overdragelsen og oplyst efter bilens instrumentering.</li><li>Eventuel garanti og reklamationsret følger købelovens regler samt de vilkår, der fremgår af denne slutseddel.</li>') + '</ol>');
+      : '<li>Køber bekræfter at have besigtiget og prøvekørt køretøjet.</li>' +
+        '<li>Ejendomsretten overgår ved fuld betaling. En eventuel forudgående indregistrering i købers navn giver ikke ret til udlevering af bil eller nøgler, før hele købesummen er modtaget på sælgers konto.</li>' +
+        '<li>Kilometertallet er aflæst ved overdragelsen og oplyst efter bilens instrumentering.</li>' +
+        '<li>Eventuel garanti og reklamationsret følger købelovens regler samt de vilkår, der fremgår af denne slutseddel.</li>' +
+        '<li>Køretøjet sælges brugt. Almindelig slitage svarende til køretøjets alder og kilometerstand udgør ikke en mangel efter købeloven.</li>') + '</ol>');
     hh += '<table class="sigs"><tr><td>' + LN('') + '<div class="s"><b>Sælger</b> · ' + esc(FIRM.name) + (e('sellerName') ? ' v/ ' + e('sellerName') : '') + '<br>' + esc(cityOnly) + ', ' + (date('date') || '_______________') + '</div></td><td class="gp"></td><td>' + LN('') + '<div class="s"><b>Køber</b><br>Dato: _______________</div></td></tr></table>' + foot;
     return doc(hh);
   }
