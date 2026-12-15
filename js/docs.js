@@ -273,7 +273,9 @@ var DOCS_ = (function () {
     '.decl p{margin:0 0 10px 0;font-size:9.6pt;line-height:1.5}.info{border:1px solid #d4d4d4;padding:9px 14px;margin-top:6px;font-size:8.8pt}.info ul{margin:4px 0 6px 0;padding-left:16px}.info li{margin-bottom:2px}' +
     '.ln{width:100%}';
 
-  var TIGHT_CSS = '.title{margin:3px 0 2px}h1,h1.sm{font-size:19pt}.sec{margin-top:5px}.fl td{height:14px;padding:1px 2px}ol.terms{font-size:8pt;line-height:1.25}ol.terms li{margin:0}.sigs{margin-top:10px}.foot{margin-top:8px}.note{margin-top:3px}.info{padding:5px 10px;margin-top:5px}';
+  var TIGHT_CSS = '.title{margin:3px 0 2px}h1,h1.sm{font-size:19pt}.sec{margin-top:5px}.fl td{height:14px;padding:1px 2px}ol.terms{font-size:8pt;line-height:1.25}ol.terms li{margin:0}.sigs{margin-top:10px}.foot{margin-top:8px}.note{margin-top:3px}.info{padding:5px 10px;margin-top:5px}' +
+    // 15/12-26: Googles PDF gav en tom side 2. Målt hos Google: plads til ca. 965-995 px (målt i 794 px bredde); fuldt udfyldt slutseddel skal holdes under ca. 920 px
+    '.fl td{line-height:1.2;height:13px;padding:1px 2px 0 2px}.card{padding:4px 10px 5px 10px}.top td{padding:0 0 5px 0}.sec h2{margin:0 0 1px 0}.ln td{height:30px!important}.sigs .s{padding-top:2px}.foot{margin-top:6px;padding-top:3px}';
   // Faste mål direkte på billedet (inline, så Googles PDF også ser dem): en underskrift er 600x180 px og sprænger ellers siden.
   function sigImg(src) { return sigOk(src) ? '<img alt="" src="' + src + '" width="140" height="42" style="height:42px;width:auto;max-width:100%">' : ''; }
 
@@ -307,7 +309,7 @@ var DOCS_ = (function () {
     var n = 0;
     var sec = function (t, body) { return '<div class="sec"><h2><span class="n">§ ' + (++n) + '</span> ' + t + '</h2>' + body + '</div>'; };
     // A4-margener (som det gamle program: ca. 9 mm øverst og 16 mm i siderne) lavet med en tabelcelle med padding: Googles PDF-omdannelse ignorerer @page og body-margen.
-    var doc = function (pages) { return '<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><title>' + esc(spec.label) + '</title><style>' + CSS + (tight ? TIGHT_CSS : '') + '</style></head><body><table class="pgw"><tr><td style="padding:34px 60px 28px 60px">' + pages + '</td></tr></table></body></html>'; };
+    var doc = function (pages) { return '<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><title>' + esc(spec.label) + '</title><style>' + CSS + (tight ? TIGHT_CSS : '') + '</style></head><body><table class="pgw"><tr><td style="padding:' + (tight ? '18px 60px 10px 60px' : '34px 60px 28px 60px') + '">' + pages + '</td></tr></table></body></html>'; };
     var tight = kind === 'slut' || kind === 'fslut';   // slutsedlerne med feltet til særskilt accept skal stadig være på én side
     // En underskrifts-/datolinje: en tabelcelle med kant (ikke en tom div), så den ikke forsvinder, hvis PDF-omdannelsen dropper CSS.
     var LN = function (inner, align) { return '<table class="ln"><tr><td style="border-bottom:1px solid #222222;height:38px;vertical-align:bottom;text-align:' + (align || 'center') + ';font-weight:bold">' + (inner || '&nbsp;') + '</td></tr></table>'; };
