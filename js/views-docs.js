@@ -195,13 +195,13 @@
   }
 
   // Køberen udfylder selv: linket sendes til den, Oliver har talt med. De skriver KØBERENS oplysninger (køberen kan være en anden, fx ægtefællen).
-  // Når formularen er udfyldt, laver serveren slutsedlen og sender den til underskrift af sig selv (tjekkes hvert 5. minut).
+  // Når formularen er udfyldt, laver serveren slutsedlen og sender den til underskrift af sig selv (Nextsign giver besked straks; 5-minutters-tjekket er reserve).
   function openNsInfo(car, vals, onDone) {
     var busy = false;
     var phone = String(vals.buyerPhone || car.buyerPhone || '');
     var html = '<ol class="small" style="margin:0 0 10px;padding-left:18px"><li>Linket sendes til den, du har talt med.</li>' +
       '<li>De skriver <b>køberens</b> navn, adresse, telefon og mail. Køberen kan godt være en anden, fx ægtefællen.</li>' +
-      '<li>Når det er udfyldt, laver Bilarkiv slutsedlen og sender den selv til køberen, som skriver under med MitID (inden for ca. 5 minutter).</li>' +
+      '<li>Når det er udfyldt, laver Bilarkiv slutsedlen og sender den selv til køberen, som skriver under med MitID (normalt efter få sekunder, senest 5 minutter).</li>' +
       '<li>Derefter får du en mail og skriver under med fingeren. Den underskrevne slutseddel kommer selv ind på bilen under Papirer.</li></ol>' +
       '<p class="muted small" style="margin:0 0 10px">Bil, pris, fejl og aftaler er dem, du har skrevet på slutsedlen. Koster 0,5 kredit, når formularen er udfyldt, og derefter 1 kredit, når køberen skriver under, og 0,5, når du gør.</p>' +
       '<div class="field"><label for="nsi-name">Navn på den, der skal have linket</label><input id="nsi-name" maxlength="200" autocomplete="off" value="' + esc(vals.buyerName || car.buyer || '') + '"></div>' +
