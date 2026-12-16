@@ -110,7 +110,8 @@
   function openNextsign(car) {
     var busy = false;
     var phone = String(car.buyerPhone || '');
-    var html = '<p class="muted small" style="margin:0 0 10px">Køberen får et link og udfylder selv CPR, adresse og forsikring og skriver under med MitID. ' +
+    var html = '<p class="small" style="margin:0 0 10px">Kender du ikke købers fulde navn og mail endnu (fx er det ægtefællen, der køber)? <button type="button" class="btn small" id="ns-self">Lad køberen udfylde selv</button></p>' +
+      '<p class="muted small" style="margin:0 0 10px">Køberen får et link og udfylder selv CPR, adresse og forsikring og skriver under med MitID. ' +
       'Bilens oplysninger (' + esc([car.model, car.reg].filter(Boolean).join(', ') || 'bilen') + ') står udfyldt og kan ikke ændres. Det koster 1 kredit i Nextsign, når køberen skriver under. Den underskrevne fuldmagt kommer selv ind på bilen under Papirer.</p>' +
       '<div class="field"><label for="ns-name">Købers navn</label><input id="ns-name" maxlength="200" autocomplete="off" value="' + esc(car.buyer || '') + '"></div>' +
       '<div class="field"><label for="ns-ch">Send linket med</label><select id="ns-ch"><option value="email">Mail</option><option value="sms"' + (phone ? ' selected' : '') + '>Sms</option></select></div>' +
@@ -120,11 +121,12 @@
       '<div class="actions"><button type="button" class="btn" data-close>Luk</button><button type="button" class="btn primary" id="ns-go">Send til køber</button></div>';
     BA.modal('Fuldmagt til underskrift', html, function (box, close) {
       var ch = $('#ns-ch', box), err = $('#ns-err', box), go = $('#ns-go', box), shut = $('[data-close]', box);
-      var fields = [$('#ns-name', box), ch, $('#ns-mail', box), $('#ns-tel', box)];
+      var fields = [$('#ns-name', box), ch, $('#ns-mail', box), $('#ns-tel', box), $('#ns-self', box)];
       function showCh() { var sms = ch.value === 'sms'; $('#ns-mail-f', box).hidden = sms; $('#ns-tel-f', box).hidden = !sms; }
       function lock(on) { busy = on; go.disabled = on; shut.disabled = on; fields.forEach(function (f) { f.disabled = on; }); }
       ch.onchange = showCh;
       shut.onclick = function () { if (!busy) close(); };
+      $('#ns-self', box).onclick = function () { if (busy) return; close(); openNsFuldInfo(car); };
       go.onclick = function () {
         if (busy) return;
         var name = $('#ns-name', box).value.trim(), sms = ch.value === 'sms';
@@ -145,8 +147,57 @@
         }, function (e) {
           var code = e && e.code;
           // USER/INPUT: Nextsign eller serveren afviste, intet er oprettet → næste tryk er et nyt. Alt andet er uvist → husk id'et.
-          if (code === 'USER' || code === 'INPUT') nsPending(car.id, null);
+          if ((code === 'USER' || code === 'INPUT') && !(pend && pend.sig === sig)) nsPending(car.id, null);   // et tidligere uvist tryk med samme id: behold id'et (ny nøgle kunne sende to gange)
           else nsPending(car.id, { opId: opId, sig: sig, at: Date.now() });
+          lock(false); go.textContent = 'Prøv igen';
+          err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
+        });
+      };
+    }, { sticky: true });
+  }
+
+  // Fuldmagt – køberen udfylder selv: linket sendes til den, Oliver har talt med. De skriver KØBERENS navn og mail (køberen kan være en anden, fx ægtefællen).
+  // Når formularen er udfyldt, sender serveren selv fuldmagten til køberens mail (samme formular og samme sikring som slutsedlen).
+  function openNsFuldInfo(car) {
+    var busy = false;
+    var phone = String(car.buyerPhone || '');
+    var html = '<ol class="small" style="margin:0 0 10px;padding-left:18px"><li>Linket sendes til den, du har talt med.</li>' +
+      '<li>De skriver <b>køberens</b> fulde navn og mail (og adresse og telefon). Køberen kan godt være en anden, fx ægtefællen. Formularen forklarer, at det er til fuldmagten.</li>' +
+      '<li>Når det er udfyldt, sender Bilarkiv selv fuldmagten til <b>køberens mail</b>. Køberen skriver CPR, adresse og forsikring og skriver under med sit eget MitID. Det sker normalt efter få sekunder.</li>' +
+      '<li>Den underskrevne fuldmagt kommer selv ind på bilen under Papirer. Går noget galt, får du en to-do.</li></ol>' +
+      '<p class="muted small" style="margin:0 0 10px">Koster 0,5 kredit, når formularen er udfyldt, og derefter 1 kredit, når køberen skriver under.</p>' +
+      '<div class="field"><label for="nfi-name">Navn på den, der skal have linket</label><input id="nfi-name" maxlength="200" autocomplete="off" value="' + esc(car.buyer || '') + '"></div>' +
+      '<div class="field"><label for="nfi-ch">Send linket med</label><select id="nfi-ch"><option value="email">Mail</option><option value="sms">Sms</option></select></div>' +
+      '<div class="field" id="nfi-mail-f"><label for="nfi-mail">Mail</label><input id="nfi-mail" inputmode="email" autocapitalize="off" maxlength="200" autocomplete="off"></div>' +
+      '<div class="field" id="nfi-tel-f" hidden><label for="nfi-tel">Mobilnummer</label><input id="nfi-tel" inputmode="tel" maxlength="20" autocomplete="off" value="' + esc(phone) + '"></div>' +
+      '<div class="errtxt" id="nfi-err"></div>' +
+      '<div class="actions"><button type="button" class="btn" data-close>Fortryd</button><button type="button" class="btn primary" id="nfi-go">Send linket</button></div>';
+    BA.modal('Fuldmagt – køberen udfylder selv', html, function (box, close) {
+      var ch = $('#nfi-ch', box), err = $('#nfi-err', box), go = $('#nfi-go', box), shut = $('[data-close]', box);
+      var fields = [$('#nfi-name', box), ch, $('#nfi-mail', box), $('#nfi-tel', box)];
+      function showCh() { var sms = ch.value === 'sms'; $('#nfi-mail-f', box).hidden = sms; $('#nfi-tel-f', box).hidden = !sms; }
+      function lock(on) { busy = on; go.disabled = on; shut.disabled = on; fields.forEach(function (f) { f.disabled = on; }); }
+      ch.onchange = showCh;
+      shut.onclick = function () { if (!busy) close(); };
+      go.onclick = function () {
+        if (busy) return;
+        var name = $('#nfi-name', box).value.trim(), sms = ch.value === 'sms';
+        var mail = $('#nfi-mail', box).value.trim().toLowerCase(), tel = nsPhone($('#nfi-tel', box).value);
+        if (!name) { err.textContent = 'Skriv navnet på den, der skal have linket.'; return; }
+        if (sms ? !tel : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { err.textContent = sms ? 'Skriv et gyldigt mobilnummer (8 cifre, evt. med +45).' : 'Skriv en gyldig mail.'; return; }
+        if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
+        var sig = ['finfo', name, sms ? 'sms' : 'email', sms ? tel : mail, String(car.reg || ''), String(car.model || '')].join('|');
+        var pkey = 'fuldinfo:' + car.id, pend = nsPending(pkey);
+        var opId = pend && pend.sig === sig ? pend.opId : U.uid();
+        lock(true); err.textContent = ''; go.textContent = 'Sender …';
+        BA.api.call('sendFuldInfo', { carId: car.id, opId: opId, name: name, channel: sms ? 'sms' : 'email', email: sms ? '' : mail, phone: sms ? tel : '' }, { timeout: 45000 }).then(function () {
+          nsPending(pkey, null);
+          lock(false); close();
+          BA.toast('Linket er sendt til ' + name + ' ✓ Fuldmagten sendes af sig selv til køberen, når oplysningerne er udfyldt.', { long: true });
+        }, function (e) {
+          var code = e && e.code;
+          if ((code === 'USER' || code === 'INPUT') && !(pend && pend.sig === sig)) nsPending(pkey, null);   // et tidligere uvist tryk med samme id: behold id'et (ny nøgle kunne sende to gange)
+          else nsPending(pkey, { opId: opId, sig: sig, at: Date.now() });
           lock(false); go.textContent = 'Prøv igen';
           err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
         });
@@ -185,7 +236,7 @@
           BA.toast('Slutsedlen er sendt til ' + buyer + ' ✓ Du får selv en mail, når det er din tur til at skrive under.', { long: true });
         }, function (e) {
           var code = e && e.code;
-          if (code === 'USER' || code === 'INPUT') nsPending(pkey, null);
+          if ((code === 'USER' || code === 'INPUT') && !(pend && pend.sig === sig)) nsPending(pkey, null);   // et tidligere uvist tryk med samme id: behold id'et (ny nøgle kunne sende to gange)
           else nsPending(pkey, { opId: opId, sig: sig, at: Date.now() });
           lock(false); go.textContent = 'Prøv igen';
           err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
@@ -235,7 +286,7 @@
           BA.toast('Linket er sendt til ' + name + ' ✓ Slutsedlen sendes af sig selv til køberen, når oplysningerne er udfyldt.', { long: true });
         }, function (e) {
           var code = e && e.code;
-          if (code === 'USER' || code === 'INPUT') nsPending(pkey, null);
+          if ((code === 'USER' || code === 'INPUT') && !(pend && pend.sig === sig)) nsPending(pkey, null);   // et tidligere uvist tryk med samme id: behold id'et (ny nøgle kunne sende to gange)
           else nsPending(pkey, { opId: opId, sig: sig, at: Date.now() });
           lock(false); go.textContent = 'Prøv igen';
           err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
