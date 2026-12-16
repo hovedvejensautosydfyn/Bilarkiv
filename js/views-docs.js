@@ -111,7 +111,7 @@
     var busy = false;
     var phone = String(car.buyerPhone || '');
     var html = '<p class="muted small" style="margin:0 0 10px">Køberen får et link og udfylder selv CPR, adresse og forsikring og skriver under med MitID. ' +
-      'Bilens oplysninger (' + esc([car.model, car.reg].filter(Boolean).join(', ') || 'bilen') + ') står udfyldt og kan ikke ændres. Det koster 1 kredit i Nextsign, når køberen skriver under.</p>' +
+      'Bilens oplysninger (' + esc([car.model, car.reg].filter(Boolean).join(', ') || 'bilen') + ') står udfyldt og kan ikke ændres. Det koster 1 kredit i Nextsign, når køberen skriver under. Den underskrevne fuldmagt kommer selv ind på bilen under Papirer.</p>' +
       '<div class="field"><label for="ns-name">Købers navn</label><input id="ns-name" maxlength="200" autocomplete="off" value="' + esc(car.buyer || '') + '"></div>' +
       '<div class="field"><label for="ns-ch">Send linket med</label><select id="ns-ch"><option value="email">Mail</option><option value="sms"' + (phone ? ' selected' : '') + '>Sms</option></select></div>' +
       '<div class="field" id="ns-mail-f"' + (phone ? ' hidden' : '') + '><label for="ns-mail">Købers mail</label><input id="ns-mail" inputmode="email" autocapitalize="off" maxlength="200" autocomplete="off"></div>' +
@@ -156,19 +156,22 @@
 
   // Slutseddel til digital underskrift (til købere, der er kørt hjem): køber skriver under med MitID, derefter Oliver (tegnet).
   // Samme sikring som fuldmagten: låst vindue, og et uafklaret tryk huskes, så et genforsøg aldrig sender to gange.
-  function openNsSlut(car, vals, onDone) {
+  function openNsSlut(car, vals, onDone, onSelfFill) {
     var busy = false;
     var buyer = String(vals.buyerName || '').trim(), mail = String(vals.buyerEmail || '').trim().toLowerCase();
     var sig = ['slut', buyer, mail, String(vals.price || ''), String(vals.faults || '').length].join('|');
     var html = '<p style="margin:0 0 10px">Slutsedlen sendes til <b>' + esc(buyer) + '</b> (' + esc(mail) + ').</p>' +
-      '<ol class="small" style="margin:0 0 10px;padding-left:18px"><li>Køberen får et link og skriver under med MitID.</li><li>Bagefter får du en mail og skriver under med fingeren (tegnet).</li><li>Begge får den underskrevne slutseddel som PDF på mail.</li></ol>' +
+      '<ol class="small" style="margin:0 0 10px;padding-left:18px"><li>Køberen får et link og skriver under med MitID.</li><li>Bagefter får du en mail og skriver under med fingeren (tegnet).</li><li>Begge får den underskrevne slutseddel som PDF på mail, og den kommer selv ind på bilen under Papirer.</li></ol>' +
       '<p class="muted small" style="margin:0 0 10px">Koster 1 kredit, når køberen skriver under, og 0,5, når du gør (intet, hvis køberen ikke skriver under). Linket gælder i 14 dage, og køberen bliver mindet om det. Har bilen kendte fejl, står der på sedlen, at køberen med sin underskrift accepterer dem særskilt.</p>' +
+      (onSelfFill ? '<p class="small" style="margin:0 0 10px">Er det en anden, der køber (fx ægtefællen)? <button type="button" class="btn small" id="nss-self">Lad køberen udfylde selv</button></p>' : '') +
       '<div class="errtxt" id="nss-err"></div>' +
       '<div class="actions"><button type="button" class="btn" data-close>Fortryd</button><button type="button" class="btn primary" id="nss-go">Send til ' + esc(buyer.split(' ')[0] || 'køber') + '</button></div>';
     BA.modal('Slutseddel til digital underskrift', html, function (box, close) {
       var err = $('#nss-err', box), go = $('#nss-go', box), shut = $('[data-close]', box);
-      function lock(on) { busy = on; go.disabled = on; shut.disabled = on; }
+      var self = $('#nss-self', box);
+      function lock(on) { busy = on; go.disabled = on; shut.disabled = on; if (self) self.disabled = on; }
       shut.onclick = function () { if (!busy) close(); };
+      if (self) self.onclick = function () { if (busy) return; close(); onSelfFill(); };
       go.onclick = function () {
         if (busy) return;
         if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
@@ -180,6 +183,56 @@
           lock(false); close();
           if (onDone) onDone();
           BA.toast('Slutsedlen er sendt til ' + buyer + ' ✓ Du får selv en mail, når det er din tur til at skrive under.', { long: true });
+        }, function (e) {
+          var code = e && e.code;
+          if (code === 'USER' || code === 'INPUT') nsPending(pkey, null);
+          else nsPending(pkey, { opId: opId, sig: sig, at: Date.now() });
+          lock(false); go.textContent = 'Prøv igen';
+          err.textContent = (e && e.message) || 'Det gik ikke. Prøv igen.';
+        });
+      };
+    }, { sticky: true });
+  }
+
+  // Køberen udfylder selv: linket sendes til den, Oliver har talt med. De skriver KØBERENS oplysninger (køberen kan være en anden, fx ægtefællen).
+  // Når formularen er udfyldt, laver serveren slutsedlen og sender den til underskrift af sig selv (tjekkes hvert 5. minut).
+  function openNsInfo(car, vals, onDone) {
+    var busy = false;
+    var phone = String(vals.buyerPhone || car.buyerPhone || '');
+    var html = '<ol class="small" style="margin:0 0 10px;padding-left:18px"><li>Linket sendes til den, du har talt med.</li>' +
+      '<li>De skriver <b>køberens</b> navn, adresse, telefon og mail. Køberen kan godt være en anden, fx ægtefællen.</li>' +
+      '<li>Når det er udfyldt, laver Bilarkiv slutsedlen og sender den selv til køberen, som skriver under med MitID (inden for ca. 5 minutter).</li>' +
+      '<li>Derefter får du en mail og skriver under med fingeren. Den underskrevne slutseddel kommer selv ind på bilen under Papirer.</li></ol>' +
+      '<p class="muted small" style="margin:0 0 10px">Bil, pris, fejl og aftaler er dem, du har skrevet på slutsedlen. Koster 0,5 kredit, når formularen er udfyldt, og derefter 1 kredit, når køberen skriver under, og 0,5, når du gør.</p>' +
+      '<div class="field"><label for="nsi-name">Navn på den, der skal have linket</label><input id="nsi-name" maxlength="200" autocomplete="off" value="' + esc(vals.buyerName || car.buyer || '') + '"></div>' +
+      '<div class="field"><label for="nsi-ch">Send linket med</label><select id="nsi-ch"><option value="email">Mail</option><option value="sms"' + (phone && !vals.buyerEmail ? ' selected' : '') + '>Sms</option></select></div>' +
+      '<div class="field" id="nsi-mail-f"' + (phone && !vals.buyerEmail ? ' hidden' : '') + '><label for="nsi-mail">Mail</label><input id="nsi-mail" inputmode="email" autocapitalize="off" maxlength="200" autocomplete="off" value="' + esc(vals.buyerEmail || '') + '"></div>' +
+      '<div class="field" id="nsi-tel-f"' + (phone && !vals.buyerEmail ? '' : ' hidden') + '><label for="nsi-tel">Mobilnummer</label><input id="nsi-tel" inputmode="tel" maxlength="20" autocomplete="off" value="' + esc(phone) + '"></div>' +
+      '<div class="errtxt" id="nsi-err"></div>' +
+      '<div class="actions"><button type="button" class="btn" data-close>Fortryd</button><button type="button" class="btn primary" id="nsi-go">Send linket</button></div>';
+    BA.modal('Køberen udfylder selv', html, function (box, close) {
+      var ch = $('#nsi-ch', box), err = $('#nsi-err', box), go = $('#nsi-go', box), shut = $('[data-close]', box);
+      var fields = [$('#nsi-name', box), ch, $('#nsi-mail', box), $('#nsi-tel', box)];
+      function showCh() { var sms = ch.value === 'sms'; $('#nsi-mail-f', box).hidden = sms; $('#nsi-tel-f', box).hidden = !sms; }
+      function lock(on) { busy = on; go.disabled = on; shut.disabled = on; fields.forEach(function (f) { f.disabled = on; }); }
+      ch.onchange = showCh;
+      shut.onclick = function () { if (!busy) close(); };
+      go.onclick = function () {
+        if (busy) return;
+        var name = $('#nsi-name', box).value.trim(), sms = ch.value === 'sms';
+        var mail = $('#nsi-mail', box).value.trim().toLowerCase(), tel = nsPhone($('#nsi-tel', box).value);
+        if (!name) { err.textContent = 'Skriv navnet på den, der skal have linket.'; return; }
+        if (sms ? !tel : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { err.textContent = sms ? 'Skriv et gyldigt mobilnummer (8 cifre, evt. med +45).' : 'Skriv en gyldig mail.'; return; }
+        if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
+        var sig = ['info', name, sms ? 'sms' : 'email', sms ? tel : mail, String(vals.price || ''), String(vals.faults || '').length].join('|');
+        var pkey = 'slutinfo:' + car.id, pend = nsPending(pkey);
+        var opId = pend && pend.sig === sig ? pend.opId : U.uid();
+        lock(true); err.textContent = ''; go.textContent = 'Sender …';
+        BA.api.call('sendSlutInfo', { carId: car.id, opId: opId, vals: vals, name: name, channel: sms ? 'sms' : 'email', email: sms ? '' : mail, phone: sms ? tel : '' }, { timeout: 45000 }).then(function () {
+          nsPending(pkey, null);
+          lock(false); close();
+          if (onDone) onDone();
+          BA.toast('Linket er sendt til ' + name + ' ✓ Slutsedlen sendes af sig selv til køberen, når oplysningerne er udfyldt.', { long: true });
         }, function (e) {
           var code = e && e.code;
           if (code === 'USER' || code === 'INPUT') nsPending(pkey, null);
@@ -412,13 +465,14 @@
         readAll();
         var c = D().clean(kind, vals), err = $('#dv-err', box);
         if (c.error) { err.textContent = c.error; return; }
-        var miss = !String(c.vals.buyerName || '').trim() ? 'Skriv købers navn – slutsedlen sendes til køberen.'
-          : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(c.vals.buyerEmail || '').trim()) ? 'Skriv købers mail – linket til underskrift sendes dertil.'
-          : D().pnum(c.vals.price) == null ? 'Skriv købsprisen.' : '';
-        err.textContent = miss;
-        if (miss) return;
+        if (D().pnum(c.vals.price) == null) { err.textContent = 'Skriv købsprisen.'; return; }
+        err.textContent = '';
         saveDraft();
-        openNsSlut(car, c.vals, function () { finished = true; clearTimeout(tm); clearTimeout(saveTm); close(); });
+        var done = function () { finished = true; clearTimeout(tm); clearTimeout(saveTm); close(); };
+        // Har du købers navn og mail, kan slutsedlen sendes med det samme. Ellers (eller hvis du vælger det) udfylder køberen selv sine oplysninger.
+        var hasBuyer = !!String(c.vals.buyerName || '').trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(c.vals.buyerEmail || '').trim());
+        if (hasBuyer) openNsSlut(car, c.vals, done, function () { openNsInfo(car, c.vals, done); });
+        else openNsInfo(car, c.vals, done);
       };
       // Lukkes dialogen på nogen måde (også Escape/tryk ved siden af): kladden gemmes, og ventende timere stoppes, så de ikke skriver en gammel kladde bagefter
       closer = function () { saveDraft(); finished = true; clearTimeout(tm); clearTimeout(saveTm); window.removeEventListener('resize', onResize); };
