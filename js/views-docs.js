@@ -133,7 +133,7 @@
         if (sms ? !tel : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { err.textContent = sms ? 'Skriv et gyldigt mobilnummer (8 cifre, evt. med +45).' : 'Skriv en gyldig mail.'; return; }
         if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
         // Samme modtager som et uafklaret tryk lige før → samme id (Nextsign sender så ikke igen). Ellers et nyt tryk.
-        var sig = [name, sms ? 'sms' : 'email', sms ? tel : mail].join('|');
+        var sig = [name, sms ? 'sms' : 'email', sms ? tel : mail, String(car.reg || ''), String(car.model || '')].join('|');
         var pend = nsPending(car.id);
         var opId = pend && pend.sig === sig ? pend.opId : U.uid();
         lock(true); err.textContent = ''; go.textContent = 'Sender …';
@@ -201,8 +201,8 @@
     var phone = String(vals.buyerPhone || car.buyerPhone || '');
     var html = '<ol class="small" style="margin:0 0 10px;padding-left:18px"><li>Linket sendes til den, du har talt med.</li>' +
       '<li>De skriver <b>køberens</b> navn, adresse, telefon og mail. Køberen kan godt være en anden, fx ægtefællen.</li>' +
-      '<li>Når det er udfyldt, laver Bilarkiv slutsedlen og sender den selv til køberen, som skriver under med MitID (normalt efter få sekunder, senest 5 minutter).</li>' +
-      '<li>Derefter får du en mail og skriver under med fingeren. Den underskrevne slutseddel kommer selv ind på bilen under Papirer.</li></ol>' +
+      '<li>Når det er udfyldt, laver Bilarkiv slutsedlen og sender den selv til <b>køberens mail</b> (den, der skrives i formularen). Køberen skriver under med MitID. Det sker normalt efter få sekunder.</li>' +
+      '<li>Derefter får du en mail og skriver under med fingeren. Den underskrevne slutseddel kommer selv ind på bilen under Papirer. Går noget galt, får du en to-do.</li></ol>' +
       '<p class="muted small" style="margin:0 0 10px">Bil, pris, fejl og aftaler er dem, du har skrevet på slutsedlen. Koster 0,5 kredit, når formularen er udfyldt, og derefter 1 kredit, når køberen skriver under, og 0,5, når du gør.</p>' +
       '<div class="field"><label for="nsi-name">Navn på den, der skal have linket</label><input id="nsi-name" maxlength="200" autocomplete="off" value="' + esc(vals.buyerName || car.buyer || '') + '"></div>' +
       '<div class="field"><label for="nsi-ch">Send linket med</label><select id="nsi-ch"><option value="email">Mail</option><option value="sms"' + (phone && !vals.buyerEmail ? ' selected' : '') + '>Sms</option></select></div>' +
@@ -224,7 +224,7 @@
         if (!name) { err.textContent = 'Skriv navnet på den, der skal have linket.'; return; }
         if (sms ? !tel : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) { err.textContent = sms ? 'Skriv et gyldigt mobilnummer (8 cifre, evt. med +45).' : 'Skriv en gyldig mail.'; return; }
         if (!BA.S.online) { err.textContent = 'Kræver internet. Prøv igen, når du er online.'; return; }
-        var sig = ['info', name, sms ? 'sms' : 'email', sms ? tel : mail, String(vals.price || ''), String(vals.faults || '').length].join('|');
+        var sig = ['info', name, sms ? 'sms' : 'email', sms ? tel : mail, String(vals.price || ''), String(vals.faults || '').length, String(vals.reg || car.reg || ''), String(vals.model || car.model || '')].join('|');
         var pkey = 'slutinfo:' + car.id, pend = nsPending(pkey);
         var opId = pend && pend.sig === sig ? pend.opId : U.uid();
         lock(true); err.textContent = ''; go.textContent = 'Sender …';
