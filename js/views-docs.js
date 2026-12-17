@@ -113,7 +113,8 @@
     var html = '<p class="small" style="margin:0 0 10px">Kender du ikke købers fulde navn og mail endnu (fx er det ægtefællen, der køber)? <button type="button" class="btn small" id="ns-self">Lad køberen udfylde selv</button></p>' +
       '<p class="muted small" style="margin:0 0 10px">Køberen får et link og udfylder selv CPR, adresse og forsikring og skriver under med MitID. ' +
       'Bilens oplysninger (' + esc([car.model, car.reg].filter(Boolean).join(', ') || 'bilen') + ') står udfyldt og kan ikke ændres. Det koster 1 kredit i Nextsign, når køberen skriver under. Den underskrevne fuldmagt kommer selv ind på bilen under Papirer.</p>' +
-      '<div class="field"><label for="ns-name">Købers navn</label><input id="ns-name" maxlength="200" autocomplete="off" value="' + esc(car.buyer || '') + '"></div>' +
+      '<div class="field"><label for="ns-name">Navn på den, der skal have linket (køberen)</label><input id="ns-name" maxlength="200" autocomplete="off"></div>' +
+      '<p class="muted small" style="margin:-4px 0 10px">Køberen skriver selv sit fulde navn og CPR-nummer i fuldmagten – det er dét, der står på papiret.</p>' +
       '<div class="field"><label for="ns-ch">Send linket med</label><select id="ns-ch"><option value="email">Mail</option><option value="sms"' + (phone ? ' selected' : '') + '>Sms</option></select></div>' +
       '<div class="field" id="ns-mail-f"' + (phone ? ' hidden' : '') + '><label for="ns-mail">Købers mail</label><input id="ns-mail" inputmode="email" autocapitalize="off" maxlength="200" autocomplete="off"></div>' +
       '<div class="field" id="ns-tel-f"' + (phone ? '' : ' hidden') + '><label for="ns-tel">Købers mobilnummer</label><input id="ns-tel" inputmode="tel" maxlength="20" autocomplete="off" value="' + esc(phone) + '"></div>' +
