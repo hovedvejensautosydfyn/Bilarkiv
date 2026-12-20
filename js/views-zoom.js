@@ -158,10 +158,10 @@
   // ---------- Zoom billeder på bilen ----------
   function near(a, b) { return a && b && Math.abs(a.x - b.x) < 0.012 && Math.abs(a.y - b.y) < 0.012 && Math.abs(a.w - b.w) < 0.012; }
   BA.zoomCar = function (car) {
-    var photos = BA.photosOf(car.id).filter(usable);
-    if (!photos.length) { BA.toast('Der er ingen billeder at zoome.'); return; }
+    var photos = BA.photosOf(car.id).filter(usable).filter(function (p) { return BA.up.isCover(car.id, p.id); });   // kun forsidebilledet
+    if (!photos.length) { BA.toast('Der er intet forsidebillede at zoome.'); return; }
     var stop = false, saving = false, scanning = true, found = [], left = [], failed = [];
-    var api = BA.modal('Zoom billeder', '<p id="zc-msg" role="status" style="margin:0 0 8px">Gør klar …</p><div id="zc-list"></div><div class="actions"><button type="button" class="btn" data-cancel>Annullér</button><button type="button" class="btn primary" data-go disabled>Gem</button></div>', function (box, close) {
+    var api = BA.modal('Zoom forsidebillede', '<p id="zc-msg" role="status" style="margin:0 0 8px">Gør klar …</p><div id="zc-list"></div><div class="actions"><button type="button" class="btn" data-cancel>Annullér</button><button type="button" class="btn primary" data-go disabled>Gem</button></div>', function (box, close) {
       $('[data-cancel]', box).onclick = function () { stop = true; close(); };
       $('[data-go]', box).onclick = save;
     }, { sticky: true, onClose: function () { stop = true; } });
@@ -220,7 +220,7 @@
         if (stop || !todo.length) {
           var ok = n - bad.length;
           if (!stop) api.close();
-          BA.toast(ok + (ok === 1 ? ' billede' : ' billeder') + ' zoomet.' + (bad.length ? ' Ikke gemt: ' + bad.join(', ') + '. Tryk “Zoom billeder” igen.' : ''), { long: true });
+          BA.toast(ok + (ok === 1 ? ' billede' : ' billeder') + ' zoomet.' + (bad.length ? ' Ikke gemt: ' + bad.join(', ') + '. Tryk “Zoom forsidebillede” igen.' : ''), { long: true });
           return;
         }
         var x = todo.shift(); n++;

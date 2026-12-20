@@ -331,12 +331,12 @@
     var cover = BA.coverOf(car);
     var shown = page && page.allPhotos ? photos : photos.slice(0, 30);
     var uploads = BA.up.forCar(car.id).filter(function (u) { return !u.parent && (u.kind === 'photo' || u.kind === 'video'); });
-    return secHead('Billeder', photos.length, '<button class="btn small" type="button" data-act="photo-add">+ Billeder</button>' + (photos.length ? '<button class="btn small" type="button" data-act="zip">Hent alle</button>' : '') + (BA.zoomCar && BA.up.zoomServer() && photos.some(function (p) { return p.kind === 'photo'; }) ? '<button class="btn small" type="button" data-act="zoom-car">Zoom billeder</button>' : '')) +
+    return secHead('Billeder', photos.length, '<button class="btn small" type="button" data-act="photo-add">+ Billeder</button>' + (photos.length ? '<button class="btn small" type="button" data-act="zip">Hent alle</button>' : '') + (BA.zoomCar && BA.up.zoomServer() && photos.some(function (p) { return p.kind === 'photo'; }) ? '<button class="btn small" type="button" data-act="zoom-car">Zoom forsidebillede</button>' : '')) +
       (shown.length ? '<div class="thumbs">' + shown.map(function (p, i) {
         return '<button type="button" class="thumb" data-act="photo-open" data-id="' + esc(p.id) + '" aria-label="Åbn ' + esc(p.name) + '">' +
           (p.kind === 'video' ? '▶ Video<br>' + esc(p.name) : '<img data-iid="' + esc(p.id) + '" data-iv="' + (p.imgRev || 0) + '" alt="' + esc(p.name) + '" data-ph="Intet billede">') +
           (cover && cover.id === p.id ? '<span class="cov chip ok">Forside</span>' : '') + '</button>';
-      }).join('') + '</div>' + (photos.length > shown.length ? '<button class="btn small" type="button" data-act="photos-all" style="margin-top:10px">Vis alle ' + photos.length + '</button>' : '') : '<p class="muted small" style="margin:0">Ingen billeder endnu. Tryk “+ Billeder”, og vælg fra telefonen eller tag nye.</p>') + uploadRows(uploads) + (BA.up.zoomWaiting(car.id) ? '<p class="muted small" style="margin:8px 0 0">Zoomer billeder (' + BA.up.zoomWaiting(car.id) + ' tilbage) …</p>' : '');
+      }).join('') + '</div>' + (photos.length > shown.length ? '<button class="btn small" type="button" data-act="photos-all" style="margin-top:10px">Vis alle ' + photos.length + '</button>' : '') : '<p class="muted small" style="margin:0">Ingen billeder endnu. Tryk “+ Billeder”, og vælg fra telefonen eller tag nye.</p>') + uploadRows(uploads) + (BA.up.zoomWaiting(car.id) ? '<p class="muted small" style="margin:8px 0 0">Zoomer forsidebilledet …</p>' : '');
   }
 
   // ----- papirer -----
@@ -691,7 +691,7 @@
       if (a === 'close') close();
       else if (a === 'prev') go(-1); else if (a === 'next') go(1);
       else if (BA.zoomAct && BA.zoomAct(a, p, b, function () { if (!closed) show(); })) { /* zoom-knapperne */ }
-      else if (a === 'cover') { BA.store.updateCar(opts.carId, { cover: p.id }); BA.toast('Forsidebilledet er ændret.'); show(); }
+      else if (a === 'cover') { var was = BA.coverOf(BA.store.car(opts.carId)); BA.store.updateCar(opts.carId, { cover: p.id }); BA.up.coverChanged(opts.carId, p.id, was && was.id); BA.toast('Forsidebilledet er ændret.'); show(); }
       else if (a === 'dl') { BA.img.file(p.id).then(function (f) { U.download(f.name, f.blob); }, function (er) { BA.toast(er.message); }); }
       else if (a === 'del') {
         BA.confirm('Slet ' + (p.kind === 'video' ? 'video' : 'billede'), 'Er du sikker? Du kan fortryde lige efter.', 'Slet', true).then(function (yes) {

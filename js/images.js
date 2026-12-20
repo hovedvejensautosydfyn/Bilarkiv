@@ -377,7 +377,7 @@
     }).then(function (res) {
       // Billedet er sikkert på serveren. Zoom er et ekstra skridt bagefter: går det galt, er alt som uden zoom.
       var zoomIt = false;
-      try { zoomIt = e.kind === 'photo' && !e.parent && (!BA.S.serverVersion || zOn()) && res && res.item && !res.item.crop; } catch (er) { zoomIt = false; }
+      try { zoomIt = e.kind === 'photo' && !e.parent && (!BA.S.serverVersion || zOn()) && res && res.item && !res.item.crop && UP.isCover(e.carId, e.id, res.car); } catch (er) { zoomIt = false; }
       var file = e.file;
       e.status = 'done'; e.file = null;
       if (!zoomIt) unkeep(e.id);
@@ -409,6 +409,24 @@
   UP.zoomPct = function () { return zPct() || 90; };
   UP.zoomServer = function () { return BA.S.serverVersion >= Z_SERVER; };
   function zOn() { return UP.zoomServer() && zPct() > 0 && !!BA.zoom && U.safeStore.get('ba.zoomOff') !== '1'; }
+  /** Kun forsidebilledet zoomes (Oliver 20/12-26). car: bilen fra serverens svar, hvis den er nyere end den i telefonen. */
+  UP.isCover = function (carId, id, car) {
+    var c = car || BA.store.car(carId); if (!c) return false;
+    if (c.cover) return c.cover === id;
+    var first = BA.coverOf(c); return !!first && first.id === id;
+  };
+  /** Forsiden er skiftet: det nye forsidebillede zoomes (ud fra originalen på serveren), og det gamle vises igen som original. Udsnit, man selv har rettet, røres ikke. */
+  UP.coverChanged = function (carId, newId, oldId) {
+    if (!zOn() || newId === oldId) return;
+    function show(id, on) { A.call('zoomPhoto', { id: id, on: on }, { timeout: 60000 }).then(function (res) { BA.store.applyUpload(res); }, function (er) { BA.toast('Zoom på billedet blev ikke ændret: ' + er.message, { long: true }); }); }
+    var old = oldId && BA.store.item(oldId), p = BA.store.item(newId);
+    if (old && !old.deleted && old.crop && old.zoomOn && old.zoomBy === 'auto') show(oldId, false);
+    if (!p || p.deleted || p.kind !== 'photo' || p.parent || p.needsConvert) return;
+    if (p.crop) { if (!p.zoomOn && p.zoomBy === 'auto') show(newId, true); return; }
+    if (zq.some(function (x) { return x.id === newId; })) return;
+    zq.push({ id: newId, carId: carId, file: null, name: p.name, tries: 0, at: 0 });
+    BA.emit('uploads'); zNext();
+  };
   UP.zoomWaiting = function (carId) { return zq.filter(function (x) { return x.carId === carId; }).length; };
   UP.zoomIdle = function () { return !zRunning && !zq.length; };
   /** Er appen gået ned flere gange midt i en zoom (for lidt hukommelse), slås den fra på denne enhed. */
@@ -458,7 +476,7 @@
     if (!z || zPause > t) return;
     if (z.tries >= Z_TRIES) { zDrop(z); zNext(); return; }   // prøvet nok (fx gået ned hver gang): billedet bliver, som det er
     var item = BA.store.item(z.id);
-    if (S_loaded() && (!item || item.deleted || item.crop)) { zDrop(z); zNext(); return; }
+    if (S_loaded() && (!item || item.deleted || item.crop || !UP.isCover(z.carId, z.id))) { zDrop(z); zNext(); return; }
     zRunning = true;
     z.tries++;
     var netFail = false, stopped = false;
@@ -466,13 +484,17 @@
       if (z.ready) return z.ready;
       zBusy(true);
       return withTimeout(BA.zoom.load(), 240000).then(null, function (er) { netFail = !er.device; throw er; }).then(function () {
+        if (z.file || z.src) return;
+        return IMG.file(z.id, true).then(function (f) { z.src = new File([f.blob], f.name, { type: f.mime }); }, function (er) { netFail = /^(NET|BUSY|SERVER|AUTH|SETUP)$/.test(er.code || ''); throw er; });
+      }).then(function () {
         return oneAtATime(function () {
-          return withTimeout(open(z.file).then(function (img) {
+          return withTimeout(open(z.file || z.src).then(function (img) {
             return BA.zoom.analyse(img, zPct(), function () { return running || !!nextUpload(); }).then(function (r) { return r.crop ? IMG.cropped(img, r.crop) : null; });
           }), 25000).then(null, function (er) { if (er.lost) netFail = true; if (er.stop) stopped = true; if (er.timeout && ++zTimeouts >= 2) { zPause = Date.now() + 600000; zTimeouts = 0; } throw er; });
         });
       }).then(function (v) { zBusy(false); zTimeouts = 0; U.safeStore.set('ba.zoomCrash', ''); return v; }, function (er) { zBusy(false); throw er; });
     }).then(function (p) {
+      if (S_loaded() && !UP.isCover(z.carId, z.id)) return null;   // forsiden blev skiftet imens
       if (!p) return null;                       // ikke et udvendigt billede af hele bilen (eller tvivl): røres ikke
       z.ready = p;
       return A.call('zoomPhoto', { id: z.id, data: p.data, thumb: p.thumb, crop: p.crop, by: 'auto' }, { timeout: 175000 })

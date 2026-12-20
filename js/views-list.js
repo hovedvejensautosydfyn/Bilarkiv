@@ -443,7 +443,7 @@
       '<div class="field"><label for="s-minProfit">Advar hvis forventet avance før brugtmoms er under (kr)</label><input id="s-minProfit" data-s="minProfit" inputmode="decimal" value="' + esc(U.num(st.minProfit)) + '"></div></div>' +
       '<div class="grid2"><div class="field"><label for="s-vat">Brugtmoms (%)</label><input id="s-vat" data-s="vat" inputmode="decimal" value="' + esc(U.num(st.vat * 100)) + '"></div>' +
       '<div class="field"><label for="s-sellerName">Sælgerens navn (på papirer)</label><input id="s-sellerName" data-s="sellerName" maxlength="60" value="' + esc(st.sellerName) + '"></div></div>' +
-      (BA.up.zoomServer() && st.zoomPct !== undefined ? '<div class="field"><label for="s-zoomPct">Billedzoom: så meget fylder bilen i bredden (%) – 0 slår automatisk zoom fra</label><input id="s-zoomPct" data-s="zoomPct" inputmode="numeric" value="' + esc(st.zoomPct) + '"></div>' : '') +
+      (BA.up.zoomServer() && st.zoomPct !== undefined ? '<div class="field"><label for="s-zoomPct">Zoom af forsidebilledet: så meget fylder bilen i bredden (%) – 0 slår automatisk zoom fra</label><input id="s-zoomPct" data-s="zoomPct" inputmode="numeric" value="' + esc(st.zoomPct) + '"></div>' : '') +
       (BA.up.zoomBroken() ? '<p class="small" style="margin:0 0 8px">Automatisk zoom er slået fra på denne enhed, fordi appen lukkede ned undervejs. <button type="button" class="btn small" id="m-zoomfix">Slå til igen</button></p>' : '') +
       '<div class="errtxt" id="s-err" role="alert"></div></div>' +
       '<div class="card"><div class="hd"><h2>To-do og påmindelser</h2></div>' +
